@@ -9,10 +9,10 @@ All notable changes to this project. Format is loosely based on [Keep a Changelo
 - Add `make docker-scan`, which builds the image locally as `srcref:local` and lists its CVEs with Docker Scout, the fat JAR's libraries included ([#85](https://github.com/pambrose/srcref/pull/85))
 - Add `make railway-version`, which reports the version the running app serves at `/version` on the service's Railway domain, with the active deployment and image digest ([#78](https://github.com/pambrose/srcref/pull/78)); `make release` now ends by suggesting it after `make railway-redeploy` ([#79](https://github.com/pambrose/srcref/pull/79))
 - Read the Maven Central credentials from the macOS keychain (`maven-central-username` and `maven-central-password`, account `maven-central`) and pass them to the publishing commands only, instead of keeping them in `~/.gradle/gradle.properties`; the publishing targets fail, naming the missing keychain entry, when either is missing ([#82](https://github.com/pambrose/srcref/pull/82)), and so does `make release-check` ([#83](https://github.com/pambrose/srcref/pull/83))
-- Upgrade Gradle wrapper to 9.9.3 ([#85](https://github.com/pambrose/srcref/pull/85))
-- Bump dependencies: Ktor 3.6.2, common-utils 5.4.0, Kotest 6.2.7, Logback 1.6.8 ([#85](https://github.com/pambrose/srcref/pull/85), [#87](https://github.com/pambrose/srcref/pull/87))
+- Upgrade Gradle wrapper to 9.9.3 ([#85](https://github.com/pambrose/srcref/pull/85), [#89](https://github.com/pambrose/srcref/pull/89))
+- Bump dependencies: Ktor 3.6.2, common-utils 5.4.0, Kotest 6.2.7, Logback 1.6.8 ([#85](https://github.com/pambrose/srcref/pull/85), [#87](https://github.com/pambrose/srcref/pull/87), [#89](https://github.com/pambrose/srcref/pull/89))
 - Bump build plugins: gradle-plugins 1.1.10 ([#87](https://github.com/pambrose/srcref/pull/87))
-- Bump website tooling: zensical 0.1.4, zensical-ui 0.0.44, pymdown-extensions 13.1.2, markdown 3.11.4, pyyaml 6.0.4 ([#85](https://github.com/pambrose/srcref/pull/85))
+- Bump website tooling: zensical 0.1.4, zensical-ui 0.0.44, pymdown-extensions 13.1.2, markdown 3.11.4, pyyaml 6.0.4 ([#85](https://github.com/pambrose/srcref/pull/85), [#89](https://github.com/pambrose/srcref/pull/89))
 - Bump GitHub Actions: setup-java v6.3.0, codeql-action v4.39.4, zizmor-action v0.8.1 ([#81](https://github.com/pambrose/srcref/pull/81), [#88](https://github.com/pambrose/srcref/pull/88))
 
 **Full Changelog**: https://github.com/pambrose/srcref/compare/2.4.1...2.4.2
