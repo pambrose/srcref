@@ -24,6 +24,10 @@
 
     <!-- Ktor logs app startup, connector binding, and (via CallLogging) every request at INFO. -->
     <logger name="io.ktor" level="WARN"/>
+    <!-- ProxyUtils warns on 404s while integration tests poll for path registration/deregistration. -->
+    <logger name="io.prometheus.proxy.ProxyUtils" level="ERROR"/>
+    <!-- Quiets expected reconnect warnings when tests exercise the connecting agent state. -->
+    <logger name="io.prometheus.agent" level="ERROR"/>
 
     <root level="WARN">
         <appender-ref ref="STDOUT"/>

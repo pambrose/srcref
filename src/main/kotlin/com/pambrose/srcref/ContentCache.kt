@@ -18,6 +18,7 @@ package com.pambrose.srcref
 
 import com.pambrose.common.util.isNotNull
 import com.pambrose.common.util.simpleClassName
+import com.pambrose.srcref.SrcrefMetrics.FetchOutcome
 import com.pambrose.srcref.Urls.RAW_PREFIX
 import com.pambrose.srcref.Urls.toInt
 import io.github.oshai.kotlinlogging.KotlinLogging
@@ -44,9 +45,10 @@ import kotlin.time.TimeSource.Monotonic
  * A background daemon thread evicts the least-recently-referenced entries every 5 minutes
  * when the cache exceeds [MAX_CACHE_SIZE][System.getenv].
  */
-internal class ContentCache {
+internal class ContentCache(
+  internal val maxCacheSize: Int = System.getenv("MAX_CACHE_SIZE")?.toInt() ?: 2048,
+) {
   private val contentMap: ConcurrentHashMap<String, CacheContent> = ConcurrentHashMap()
-  private val maxCacheSize = System.getenv("MAX_CACHE_SIZE")?.toInt() ?: 2048
   private val maxLength = System.getenv("MAX_LENGTH")?.toInt() ?: (5 * 1048576)
 
   /**
@@ -76,10 +78,26 @@ internal class ContentCache {
 
   val size get() = contentMap.size
 
+  internal val totalContentBytes: Long get() = contentMap.values.sumOf { it.contentLength.toLong() }
+
   fun sortedByLastReferenced(): List<Map.Entry<String, CacheContent>> =
     contentMap.entries.sortedBy { it.value.lastReferenced }
 
   fun remove(url: String) = contentMap.remove(url)
+
+  internal fun evictOverflow(): Int {
+    val overflow = size - maxCacheSize
+    if (overflow <= 0) return 0
+    logger.info { "Cache size: $size exceeds max: $maxCacheSize" }
+    var evicted = 0
+    contentMap.entries.sortedByDescending { it.value.lastReferenced }.take(overflow)
+      .forEach { (k, _) ->
+        logger.info { "Removing $k from cache" }
+        if (remove(k) != null) evicted++
+      }
+    if (evicted > 0) SrcrefMetrics.current.recordCacheEvictions(evicted)
+    return evicted
+  }
 
   operator fun set(
     url: String,
@@ -104,15 +122,7 @@ internal class ContentCache {
         ) {
           while (true) {
             runCatching {
-              val overflow = contentCache.size - contentCache.maxCacheSize
-              if (overflow > 0) {
-                logger.info { "Cache size: ${contentCache.size} exceeds max: ${contentCache.maxCacheSize}" }
-                contentCache.contentMap.entries.sortedByDescending { it.value.lastReferenced }.take(overflow)
-                  .forEach { (k, _) ->
-                    logger.info { "Removing $k from cache" }
-                    contentCache.remove(k)
-                  }
-              }
+              val _ = contentCache.evictOverflow()
             }.onFailure { e ->
               logger.error(e) { "Exception in Cache Cleanup ${e.simpleClassName} ${e.message}" }
             }
@@ -145,58 +155,68 @@ internal class ContentCache {
      */
     internal suspend fun fetchContent(url: String): List<String> {
       val cacheItem = contentCache[url]
-      val response =
-        httpClient.get(url) {
-          if (cacheItem.isNotNull() && cacheItem.etag.isNotBlank()) {
-            logger.info { "Setting ETag: ${cacheItem.etag} for url: ${url.removePrefix(RAW_PREFIX)}" }
-            headers.append(HttpHeaders.IfNoneMatch, cacheItem.etag)
+      val start = Monotonic.markNow()
+      var outcome = FetchOutcome.ERROR
+      try {
+        val response =
+          httpClient.get(url) {
+            if (cacheItem.isNotNull() && cacheItem.etag.isNotBlank()) {
+              logger.info { "Setting ETag: ${cacheItem.etag} for url: ${url.removePrefix(RAW_PREFIX)}" }
+              headers.append(HttpHeaders.IfNoneMatch, cacheItem.etag)
+            }
+          }
+
+        response.headers[HttpHeaders.ContentType]?.also { contentType ->
+          if (contentType.isInvalidContentType()) {
+            val msg = "Invalid content type: $contentType"
+            logger.warn { msg }
+            outcome = FetchOutcome.REJECTED
+            throw IllegalArgumentException(msg)
+          } else if (!contentType.startsWith("text/")) {
+            logger.warn { "Unanticipated content type: $contentType" }
           }
         }
 
-      response.headers[HttpHeaders.ContentType]?.also { contentType ->
-        if (contentType.isInvalidContentType()) {
-          val msg = "Invalid content type: $contentType"
-          logger.warn { msg }
-          throw IllegalArgumentException(msg)
-        } else if (!contentType.startsWith("text/")) {
-          logger.warn { "Unanticipated content type: $contentType" }
-        }
-      }
+        return when {
+          response.status == HttpStatusCode.NotModified && cacheItem.isNotNull() -> {
+            outcome = FetchOutcome.CACHE_HIT
+            cacheItem.run {
+              logger.info { "Returning cached content for ETag: $etag and url: ${url.removePrefix(RAW_PREFIX)}" }
+              markReferenced()
+              pageLines
+            }
+          }
 
-      return when {
-        response.status == HttpStatusCode.NotModified && cacheItem.isNotNull() -> {
-          cacheItem.run {
-            logger.info { "Returning cached content for ETag: $etag and url: ${url.removePrefix(RAW_PREFIX)}" }
-            markReferenced()
+          else -> {
+            val contentLength = HttpHeaders.ContentLength
+            val length = response.headers[contentLength].toInt { "$contentLength header is null or not an integer" }
+            if (length >= contentCache.maxLength) {
+              val msg = "$contentLength exceeds maximum length: $length"
+              logger.warn { msg }
+              outcome = FetchOutcome.REJECTED
+              throw IllegalArgumentException(msg)
+            }
+
+            val etag = response.headers[HttpHeaders.ETag] ?: ""
+            val pageLines = response.body<String>().lines()
+            if (etag.isNotBlank()) {
+              logger.info { "Adding item to content cache -- ETag: $etag and url: ${url.removePrefix(RAW_PREFIX)}" }
+              val now = Monotonic.markNow()
+              contentCache[url] =
+                CacheContent(
+                  pageLines = pageLines,
+                  etag = etag,
+                  contentLength = length,
+                  referenced = now,
+                  created = now,
+                ).apply { markReferenced() }
+            }
+            outcome = FetchOutcome.CACHE_MISS
             pageLines
           }
         }
-
-        else -> {
-          val contentLength = HttpHeaders.ContentLength
-          val length = response.headers[contentLength].toInt { "$contentLength header is null or not an integer" }
-          if (length >= contentCache.maxLength) {
-            val msg = "$contentLength exceeds maximum length: $length"
-            logger.warn { msg }
-            throw IllegalArgumentException(msg)
-          }
-
-          val etag = response.headers[HttpHeaders.ETag] ?: ""
-          val pageLines = response.body<String>().lines()
-          if (etag.isNotBlank()) {
-            logger.info { "Adding item to content cache -- ETag: $etag and url: ${url.removePrefix(RAW_PREFIX)}" }
-            val now = Monotonic.markNow()
-            contentCache[url] =
-              CacheContent(
-                pageLines = pageLines,
-                etag = etag,
-                contentLength = length,
-                referenced = now,
-                created = now,
-              ).apply { markReferenced() }
-          }
-          pageLines
-        }
+      } finally {
+        SrcrefMetrics.current.recordFetch(outcome, start.elapsedNow())
       }
     }
   }

@@ -16,10 +16,13 @@
 
 package com.pambrose.srcref.integration
 
+import com.pambrose.srcref.AGENT_HEALTH_PATH
 import com.pambrose.srcref.ContentCache.CacheContent
 import com.pambrose.srcref.ContentCache.Companion.contentCache
+import com.pambrose.srcref.meterRegistry
 import com.pambrose.srcref.module
 import io.kotest.core.spec.style.StringSpec
+import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldEndWith
@@ -227,8 +230,41 @@ class RoutesIntegrationTest :
             body shouldContain "Disallow: /problem"
             body shouldContain "Disallow: /cache"
             body shouldContain "Disallow: /threaddump"
+            body shouldContain "Disallow: $AGENT_HEALTH_PATH"
             body shouldNotContain "/error"
           }
+        }
+      }
+
+      "GET /health/agent returns off when proxy is not configured" {
+        testApplication {
+          application { module() }
+          client.get(AGENT_HEALTH_PATH).apply {
+            status shouldBe HttpStatusCode.OK
+            bodyAsText() shouldBe "off"
+          }
+        }
+      }
+
+      "HEAD /health/agent returns OK with an empty body" {
+        testApplication {
+          application { module() }
+          client.head(AGENT_HEALTH_PATH).apply {
+            status shouldBe HttpStatusCode.OK
+            bodyAsText() shouldBe ""
+          }
+        }
+      }
+
+      "module exposes Ktor, JVM, and custom srcref metrics in Prometheus registry" {
+        testApplication {
+          application { module() }
+          client.get("/ping").status shouldBe HttpStatusCode.OK
+          val scrape = application.meterRegistry.shouldNotBeNull().scrape()
+          scrape shouldContain "ktor_http_server_requests_seconds"
+          scrape shouldContain "jvm_threads_live_threads"
+          scrape shouldContain "srcref_resolutions_total"
+          scrape shouldContain "srcref_cache_entries"
         }
       }
 
