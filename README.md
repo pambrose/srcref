@@ -235,13 +235,29 @@ docker run -p 8080:8080 \
 
 ### Environment Variables
 
-| Variable         | Default                 | Description                                                    |
-|------------------|-------------------------|----------------------------------------------------------------|
-| `PORT`           | 8080                    | HTTP port to listen on                                         |
-| `PREFIX`         | "http://localhost:8080" | Prefix for generated URLs; set it to your public URL to deploy |
-| `MAX_LENGTH`     | 5MB                     | Maximum allowed file size                                      |
-| `MAX_CACHE_SIZE` | 2048                    | Maximum cache size before evictions                            |
-| `DEFAULT_BRANCH` | "master"                | Default branch name to use if branch parameter is missing      |
+| Variable                       | Default                 | Description                                                               |
+|--------------------------------|-------------------------|---------------------------------------------------------------------------|
+| `PORT`                         | 8080                    | HTTP port to listen on                                                    |
+| `PREFIX`                       | "http://localhost:8080" | Prefix for generated URLs; set it to your public URL to deploy            |
+| `MAX_LENGTH`                   | 5MB                     | Maximum allowed file size                                                 |
+| `MAX_CACHE_SIZE`               | 2048                    | Maximum cache size before evictions                                       |
+| `DEFAULT_BRANCH`               | "master"                | Default branch name to use if branch parameter is missing                 |
+| `PROMETHEUS_PROXY`             | _(unset)_               | Prometheus Proxy agent endpoint (`host[:port]`, default 50051); off unset |
+| `PROMETHEUS_AGENT_TOKEN`       | _(unset)_               | Authentication token for the Prometheus Proxy agent                       |
+| `PROMETHEUS_PROXY_CERT`        | _(unset)_               | CA/server certificate (PEM or base64) to trust the proxy over TLS         |
+| `PROMETHEUS_PROXY_AUTHORITY`   | `prometheus-proxy`      | Expected TLS certificate authority/hostname (used with cert)              |
+| `PROMETHEUS_METRICS_PATH`      | `srcref_metrics`        | Proxy path serving srcref, Ktor HTTP, and JVM metrics                     |
+| `PROMETHEUS_AGENT_METRICS_PATH`| `srcref_agent_metrics`  | Proxy path serving the embedded agent's own metrics                       |
+
+### Monitoring with Prometheus Proxy
+
+srcref embeds the [prometheus-proxy](https://prometheus-proxy.com/) Ktor plugin (`prometheus-proxy-ktor`) with
+Micrometer metrics. When `PROMETHEUS_PROXY` is set, the embedded agent connects outbound to your proxy over gRPC and
+serves Ktor HTTP, JVM, and custom srcref metrics (`srcref_resolutions_total`, `srcref_resolution_duration_seconds`,
+`srcref_regex_duration_seconds`, `srcref_github_fetches_total`, `srcref_github_fetch_duration_seconds`,
+`srcref_cache_entries`, `srcref_cache_bytes`, `srcref_cache_evictions_total`) in-process at `/srcref_metrics`, and the
+agent's own metrics at `/srcref_agent_metrics` — no `/metrics` route is exposed on srcref itself. When
+`PROMETHEUS_PROXY` is unset, the agent stays off.
 
 ## API Reference
 
@@ -276,8 +292,9 @@ fun srcrefUrl(
 | `/problem`     | Display error information     | `msg` + original parameters   |
 | `/what`        | Information about srcref      | None                          |
 | `/cache`       | Cache status and statistics   | None                          |
-| `/version`     | Version and build information | None                          |
-| `/ping`        | Health check endpoint         | None                          |
+| `/version`      | Version and build information               | None                          |
+| `/ping`         | Health check endpoint                       | None                          |
+| `/health/agent` | Live Prometheus Proxy agent connection state | None                          |
 
 ## Error Handling
 

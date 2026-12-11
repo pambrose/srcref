@@ -34,9 +34,11 @@ import com.pambrose.srcref.QueryParams.END_REGEX
 import com.pambrose.srcref.QueryParams.END_TOPDOWN
 import com.pambrose.srcref.QueryParams.PATH
 import com.pambrose.srcref.QueryParams.REPO
+import com.pambrose.srcref.SrcrefMetrics.ResolutionOutcome
 import com.pambrose.srcref.pages.Common.hasValues
 import java.util.regex.PatternSyntaxException
 import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeSource.Monotonic
 import kotlin.time.measureTimedValue
 import org.apache.commons.text.StringEscapeUtils.escapeHtml4
 
@@ -97,54 +99,56 @@ object Urls {
   internal suspend fun githubRangeUrl(
     params: Map<String, String?>,
     prefix: String,
-  ): Pair<String, String> =
-    runCatching {
-      if (!params.hasValues()) {
-        "" to ""
-      } else {
-        val account = ACCOUNT.required(params)
-        val repo = REPO.required(params)
-        val path = PATH.required(params).let { if (it.startsWith("/")) it.substring(1) else it }
-        val branch = BRANCH.required(params)
+  ): Pair<String, String> {
+    if (!params.hasValues()) return "" to ""
+    val start = Monotonic.markNow()
+    return runCatching {
+      val account = ACCOUNT.required(params)
+      val repo = REPO.required(params)
+      val path = PATH.required(params).let { if (it.startsWith("/")) it.substring(1) else it }
+      val branch = BRANCH.required(params)
 
-        val url = githubRawUrl(account, repo, path, branch)
-        val (lines, duration) = measureTimedValue { fetchContent(url) }
-        logger.info { "Read ${url.removePrefix(RAW_PREFIX)} in $duration" }
+      val url = githubRawUrl(account, repo, path, branch)
+      val (lines, duration) = measureTimedValue { fetchContent(url) }
+      logger.info { "Read ${url.removePrefix(RAW_PREFIX)} in $duration" }
 
-        val beginOffsetStr = BEGIN_OFFSET.defaultIfNull(params)
-        val beginOffset = beginOffsetStr.toInt { "Invalid Begin Offset value: $beginOffsetStr" }
-        val beginLinenum =
+      val beginOffsetStr = BEGIN_OFFSET.defaultIfNull(params)
+      val beginOffset = beginOffsetStr.toInt { "Invalid Begin Offset value: $beginOffsetStr" }
+      val beginLinenum =
+        calcLineNumber(
+          lines = lines,
+          pattern = BEGIN_REGEX.required(params),
+          occurrence = BEGIN_OCCURRENCE.defaultIfNull(params).toInt(),
+          offset = beginOffset,
+          topDown = BEGIN_TOPDOWN.defaultIfNull(params).toBoolean(),
+          desc = "begin",
+        ).also { if (it < 1) throw IllegalArgumentException("Begin line number is less than 1") }
+
+      val endLinenum =
+        if (END_REGEX.defaultIfNull(params).isBlank()) {
+          -1
+        } else {
+          val endOffsetStr = END_OFFSET.defaultIfNull(params)
+          val endOffset = endOffsetStr.toInt { "Invalid End Offset value: $endOffsetStr" }
           calcLineNumber(
             lines = lines,
-            pattern = BEGIN_REGEX.required(params),
-            occurrence = BEGIN_OCCURRENCE.defaultIfNull(params).toInt(),
-            offset = beginOffset,
-            topDown = BEGIN_TOPDOWN.defaultIfNull(params).toBoolean(),
-            desc = "begin",
-          ).also { if (it < 1) throw IllegalArgumentException("Begin line number is less than 1") }
-
-        val endLinenum =
-          if (END_REGEX.defaultIfNull(params).isBlank()) {
-            -1
-          } else {
-            val endOffsetStr = END_OFFSET.defaultIfNull(params)
-            val endOffset = endOffsetStr.toInt { "Invalid End Offset value: $endOffsetStr" }
-            calcLineNumber(
-              lines = lines,
-              pattern = END_REGEX.defaultIfNull(params),
-              occurrence = END_OCCURRENCE.defaultIfNull(params).toInt(),
-              offset = endOffset,
-              topDown = END_TOPDOWN.defaultIfNull(params).toBoolean(),
-              desc = "end",
-            ).also { if (it < 1) throw IllegalArgumentException("End line number is less than 1") }
-          }
-        githubSourceUrl(account, repo, branch, path, beginLinenum, endLinenum) to ""
-      }
+            pattern = END_REGEX.defaultIfNull(params),
+            occurrence = END_OCCURRENCE.defaultIfNull(params).toInt(),
+            offset = endOffset,
+            topDown = END_TOPDOWN.defaultIfNull(params).toBoolean(),
+            desc = "end",
+          ).also { if (it < 1) throw IllegalArgumentException("End line number is less than 1") }
+        }
+      githubSourceUrl(account, repo, branch, path, beginLinenum, endLinenum) to ""
+    }.onSuccess {
+      SrcrefMetrics.current.recordResolution(ResolutionOutcome.SUCCESS, start.elapsedNow())
     }.getOrElse { e ->
+      SrcrefMetrics.current.recordResolution(ResolutionOutcome.ERROR, start.elapsedNow())
       val msg = "${e::class.simpleName}: ${e.message}"
       logger.info { "Input problem: $msg $params" }
       "$prefix/$PROBLEM?$MSG=${msg.encode()}&${params.toQueryParams(false)}" to msg
     }
+  }
 
   private fun githubSourceUrl(
     username: String,
@@ -187,38 +191,44 @@ object Urls {
     offset: Int,
     topDown: Boolean,
     desc: String = "",
-  ): Int =
-    runCatching {
-      require(occurrence >= 1) { "Occurrence must be >= 1, got: $occurrence" }
-      val regex = Regex(pattern)
-      val deadline = System.nanoTime() + REGEX_TIMEOUT_NANOS
-      (
-        (if (topDown) lines else lines.asReversed())
-          .asSequence()
-          .mapIndexed { index, s ->
-            if (System.nanoTime() > deadline) {
-              throw IllegalArgumentException("Regex matching timed out for $desc regex: \"$pattern\"")
+  ): Int {
+    val start = Monotonic.markNow()
+    return try {
+      runCatching {
+        require(occurrence >= 1) { "Occurrence must be >= 1, got: $occurrence" }
+        val regex = Regex(pattern)
+        val deadline = System.nanoTime() + REGEX_TIMEOUT_NANOS
+        (
+          (if (topDown) lines else lines.asReversed())
+            .asSequence()
+            .mapIndexed { index, s ->
+              if (System.nanoTime() > deadline) {
+                throw IllegalArgumentException("Regex matching timed out for $desc regex: \"$pattern\"")
+              }
+              (if (topDown) index else (lines.size - index - 1)) to s.contains(regex)
             }
-            (if (topDown) index else (lines.size - index - 1)) to s.contains(regex)
+            .filter { it.second }
+            .drop(occurrence - 1)
+            .first().first
+          ) + offset + 1
+      }.getOrElse { e ->
+        throw when (e) {
+          is PatternSyntaxException -> {
+            IllegalArgumentException("Invalid regex:\"${pattern}\" - ${e.message}")
           }
-          .filter { it.second }
-          .drop(occurrence - 1)
-          .first().first
-        ) + offset + 1
-    }.getOrElse { e ->
-      throw when (e) {
-        is PatternSyntaxException -> {
-          IllegalArgumentException("Invalid regex:\"${pattern}\" - ${e.message}")
-        }
 
-        is NoSuchElementException -> {
-          IllegalArgumentException("Required matches ($occurrence) not found for $desc regex: \"$pattern\"")
-        }
+          is NoSuchElementException -> {
+            IllegalArgumentException("Required matches ($occurrence) not found for $desc regex: \"$pattern\"")
+          }
 
-        else -> {
-          logger.error { "Error in calcLineNumber(): ${e::class.simpleName}: ${e.message}" }
-          e
+          else -> {
+            logger.error { "Error in calcLineNumber(): ${e::class.simpleName}: ${e.message}" }
+            e
+          }
         }
       }
+    } finally {
+      SrcrefMetrics.current.recordRegexMatch(start.elapsedNow())
     }
+  }
 }

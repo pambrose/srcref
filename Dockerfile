@@ -28,6 +28,7 @@ WORKDIR /app
 EXPOSE 8080
 
 CMD []
-# Launch java to execute the jar with defaults intended for containers. --enable-native-access lets Jansi load its
-# native library without the warning that a future Java release will block it.
-ENTRYPOINT ["java", "-server", "-Xmx2048m", "--enable-native-access=ALL-UNNAMED", "-Dlogback.configurationFile=/app/src/main/resources/logback-srcref.xml", "-jar", "/app/srcref-all.jar"]
+# Launch java to execute the jar with defaults intended for containers. --enable-native-access lets Jansi and Netty's
+# native TLS library load without Java 24+'s warning; --sun-misc-unsafe-memory-access lets Netty use sun.misc.Unsafe
+# for its buffers on Java 24+.
+ENTRYPOINT ["java", "-server", "-Xmx2048m", "--enable-native-access=ALL-UNNAMED", "--sun-misc-unsafe-memory-access=allow", "-Dlogback.configurationFile=/app/src/main/resources/logback-srcref.xml", "-jar", "/app/srcref-all.jar"]

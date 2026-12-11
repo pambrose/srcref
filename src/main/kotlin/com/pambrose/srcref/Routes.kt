@@ -90,6 +90,8 @@ object Routes {
 
       get(PING.path) { call.respondText("pong", Plain) }
 
+      agentHealth()
+
       get(THREADDUMP.path) {
         try {
           ByteArrayOutputStream()
@@ -112,6 +114,7 @@ object Routes {
             Disallow: /${PROBLEM.path}
             Disallow: /${CACHE.path}
             Disallow: /${THREADDUMP.path}
+            Disallow: $AGENT_HEALTH_PATH
           """.trimIndent(),
           Plain,
         )

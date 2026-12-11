@@ -49,6 +49,8 @@ dependencies {
   implementation(libs.bundles.ktor)
   implementation(libs.bundles.common.utils)
   implementation(libs.bundles.dropwizard)
+  implementation(libs.micrometer.prometheus)
+  implementation(libs.prometheus.proxy.ktor)
   implementation(libs.commons.text)
   implementation(libs.logback)
   implementation(libs.kotlin.logging)
@@ -90,9 +92,10 @@ fun Project.configureKotlin() {
   // through the foojay resolver in settings.gradle.kts if it isn't installed.
   tasks.withType<Test>().configureEach {
     javaLauncher.set(javaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(jreVersion)) })
-    // Jansi loads a native library; without this, Java 22+ warns that a future release will block the call. The
-    // Dockerfile's ENTRYPOINT passes the same flag.
-    jvmArgs("--enable-native-access=ALL-UNNAMED")
+    // Jansi loads a native library; without --enable-native-access, Java 22+ warns that a future release will block
+    // the call. Netty (brought by prometheus-proxy's gRPC transport) uses sun.misc.Unsafe for direct buffers on
+    // Java 24+. The Dockerfile's ENTRYPOINT passes the same flags.
+    jvmArgs("--enable-native-access=ALL-UNNAMED", "--sun-misc-unsafe-memory-access=allow")
   }
 
   // Run the unused-return-value checker over production code only. Kotest's
