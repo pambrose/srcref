@@ -72,11 +72,14 @@ jobs:
           category: trivy-srcref
 
   codeql:
+    # Off until CodeQL supports Kotlin 2.5: CodeQL 2.27.6 fails the compile with "Kotlin version 2.5.0 is too recent.
+    # CodeQL currently supports versions below 2.4.30". Remove the leading `false &&` to turn it back on once a
+    # codeql-action bump brings a CodeQL bundle that supports Kotlin 2.5.
     # Uploading results needs a token that fork and Dependabot pull requests lack; Dependabot changes only
     # dependencies, which the image scan covers.
     if: >-
-      github.event_name != 'pull_request' ||
-      (github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]')
+      false && (github.event_name != 'pull_request' ||
+      (github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]'))
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
