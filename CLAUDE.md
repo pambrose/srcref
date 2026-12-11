@@ -277,7 +277,7 @@ Five GitHub Actions workflows in `.github/workflows/`:
 | `tests.yml` (Tests)                 | Push to `master`/`main`, any pull request, `workflow_dispatch`         | Runs `./gradlew check koverXmlReport`, uploads coverage to Codecov          |
 | `docs.yml` (Documentation)          | Push to `master`/`main`, `workflow_dispatch`                           | Builds Dokka KDoc + the Zensical site, deploys both to GitHub Pages         |
 | `zizmor.yml` (zizmor)               | Push to `master`/`main`, any pull request, `workflow_dispatch`         | Audits workflows and `dependabot.yml` with zizmor, uploads to code scanning |
-| `security.yml` (Security)           | Push to `master`/`main`, any pull request, weekly, `workflow_dispatch` | Trivy scans the Docker image; CodeQL analyzes the Kotlin code               |
+| `security.yml` (Security)           | Push to `master`/`main`, any pull request, weekly, `workflow_dispatch` | Trivy scans the Docker image; CodeQL (off for now) analyzes the Kotlin code |
 | `cache-cleanup.yml` (Cache Cleanup) | Weekly, after Security; `workflow_dispatch`                            | Deletes old Trivy database caches on `master` and closed PRs' caches        |
 
 All run on `ubuntu-latest`. Tests, Documentation, and Security use Temurin JDK 17 and `gradle/actions/setup-gradle`; the
@@ -292,7 +292,9 @@ base layer or a library in the fat JAR. It runs weekly as well as on changes, si
 code that hasn't changed. On non-PR runs it also uploads the HIGH and CRITICAL findings, unfixed ones included, as
 SARIF to code scanning; PRs only print the table, since fork and Dependabot PRs lack the token to upload. The `codeql`
 job compiles with Gradle's caches and daemon off and the Kotlin compiler in-process, so CodeQL sees every source file;
-it is skipped on fork and Dependabot PRs. Because `make release-check` requires every check run on HEAD to pass, a
+it is skipped on fork and Dependabot PRs. The `codeql` job is currently turned off (`if: false && …`) because CodeQL
+2.27.6 supports only Kotlin below 2.4.30 and fails the compile on Kotlin 2.5. Turn it back on, by removing the
+`false &&`, once a codeql-action bump brings a CodeQL bundle that supports Kotlin 2.5. Because `make release-check` requires every check run on HEAD to pass, a
 failing scan, including one from the weekly run on an unchanged `master`, blocks a release until it is fixed.
 `make docker-scan` is the local check: it builds the same image as `srcref:local` and scans it with Docker Scout rather
 than Trivy, so the two can report different results.
