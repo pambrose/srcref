@@ -131,7 +131,7 @@ object ApiExamples {
       account = "pambrose",
       repo = "srcref",
       path = "src/main/kotlin/com/pambrose/srcref/Main.kt",
-      beginRegex = "fun Application\\.module\\(\\)",
+      beginRegex = """fun Application\.module\(\)""",
       beginOffset = 0,
       endRegex = "configureRoutes\\(\\)",
       endOccurrence = 1,
@@ -159,7 +159,7 @@ object ApiExamples {
       repo = "srcref",
       path = "src/main/kotlin/com/pambrose/srcref/Urls.kt",
       beginRegex = "internal fun calcLineNumber",
-      endRegex = "^\\ \\ \\}",
+      endRegex = """^\ \ \}""",
       endTopDown = false,
     )
   // --8<-- [end:function-highlight]

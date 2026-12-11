@@ -50,7 +50,7 @@ object RegexExamples {
       account = "pambrose",
       repo = "srcref",
       path = "src/main/kotlin/com/pambrose/srcref/QueryParams.kt",
-      beginRegex = "filter \\{ it\\.optional \\}",
+      beginRegex = """filter \{ it\.optional \}""",
     )
   // --8<-- [end:escape-brackets]
 
@@ -105,7 +105,7 @@ object RegexExamples {
       account = "pambrose",
       repo = "srcref",
       path = "src/main/kotlin/com/pambrose/srcref/Main.kt",
-      beginRegex = "install\\(Compression\\)|install\\(DefaultHeaders\\)",
+      beginRegex = """install\(Compression\)|install\(DefaultHeaders\)""",
     )
   // --8<-- [end:alternation]
 
@@ -116,7 +116,7 @@ object RegexExamples {
       account = "pambrose",
       repo = "srcref",
       path = "src/main/kotlin/com/pambrose/srcref/Urls.kt",
-      beginRegex = "\\bval\\s+[a-z]\\w*Str\\b",
+      beginRegex = """\bval\s+[a-z]\w*Str\b""",
     )
   // --8<-- [end:character-class]
 
@@ -127,7 +127,7 @@ object RegexExamples {
       account = "pambrose",
       repo = "srcref",
       path = "src/main/kotlin/com/pambrose/srcref/Urls.kt",
-      beginRegex = "fun\\s+\\w+\\(",
+      beginRegex = """fun\s+\w+\(""",
     )
   // --8<-- [end:quantifiers]
 
@@ -138,7 +138,7 @@ object RegexExamples {
       account = "pambrose",
       repo = "srcref",
       path = "src/main/kotlin/com/pambrose/srcref/Urls.kt",
-      beginRegex = "\\bfun\\s+\\w+\\(",
+      beginRegex = """\bfun\s+\w+\(""",
     )
   // --8<-- [end:function-pattern]
 
