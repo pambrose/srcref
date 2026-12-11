@@ -123,14 +123,16 @@ Custom srcref metrics exported alongside Ktor HTTP (`ktor_http_server_requests_s
 
 | Metric                                 | Type      | Description                                                                   |
 |----------------------------------------|-----------|-------------------------------------------------------------------------------|
-| `srcref_resolutions_total`             | Counter   | Permalink resolution attempts by `outcome` (`success`, `error`)               |
-| `srcref_resolution_duration_seconds`   | Histogram | End-to-end permalink resolution duration by `outcome`                         |
+| `srcref_resolutions_total`             | Counter   | `/github` permalink redirects by `outcome` (`success`, `error`); `/edit` previews aren't counted |
+| `srcref_resolution_duration_seconds`   | Histogram | End-to-end `/github` permalink resolution duration by `outcome`               |
 | `srcref_regex_duration_seconds`        | Histogram | Duration of individual regex line-number searches                             |
-| `srcref_github_fetches_total`          | Counter   | GitHub raw file fetches by `outcome` (`cache_hit`, `cache_miss`, `rejected`, `error`) |
-| `srcref_github_fetch_duration_seconds` | Histogram | Duration of upstream GitHub raw file HTTP fetches                             |
+| `srcref_github_fetches_total`          | Counter   | GitHub raw file fetches by `outcome` (`cache_hit`, `cache_miss`, `not_found`, `rejected`, `error`) |
+| `srcref_github_fetch_duration_seconds` | Histogram | Duration of upstream GitHub raw file HTTP fetches by `outcome`                |
 | `srcref_cache_entries`                 | Gauge     | Current number of cached file entries                                         |
 | `srcref_cache_bytes`                   | Gauge     | Total cached file content length in bytes                                     |
 | `srcref_cache_evictions_total`         | Counter   | Total entries evicted from the cache by LRU cleanup                           |
+
+A resolution or fetch cut short because the client disconnected is not recorded.
 
 Example Prometheus scrape config pointing at your proxy:
 

@@ -68,7 +68,8 @@ StatusPages, Compression, AutoHeadResponse), then calls `configureRoutes()`.
 
 1. `Routes.kt`: `readQueryParams()` builds a `Map<String, String?>` from all 12 `QueryParams` enum entries
 2. `Urls.kt`: `githubRangeUrl()` validates params, constructs the raw GitHub URL
-3. `ContentCache.kt`: `fetchContent()` fetches file content with ETag-based caching (304 support, LRU eviction)
+3. `ContentCache.kt`: `fetchContent()` fetches file content with ETag-based caching (304 support, LRU eviction);
+   any other HTTP error status fails the fetch (a 404 as "File not found")
 4. `Urls.kt`: `calcLineNumber()` searches file lines by regex — supports occurrence selection (Nth match),
    top-down/bottom-up direction, and line offset. Has a 5-second regex timeout per search.
 5. Builds `https://github.com/{account}/{repo}/blob/{branch}/{path}#L{begin}[-L{end}]` and 302-redirects the browser
@@ -130,6 +131,10 @@ informational (won't gate PRs); generated `BuildConfig.kt` is ignored.
 Test log output is quieted by `src/test/resources/logback-test.xml`, which sets the `io.ktor` logger to
 `WARN` and `io.prometheus.proxy.ProxyUtils` / `io.prometheus.agent` to `ERROR` so test-host startup, `CallLogging`
 request logs, and integration-test proxy polling don't clutter test runs.
+
+The test task drops every `PROMETHEUS_*` environment variable and `PROXY_HOSTNAME` (`build.gradle.kts`), so a shell
+configured for a proxy can't start the embedded agent in `testApplication { module() }` or change the defaults the
+tests assert.
 
 ## Code Style
 

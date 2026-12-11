@@ -268,6 +268,25 @@ class RoutesIntegrationTest :
         }
       }
 
+      "GET /github counts a resolution, and GET /edit, which previews one, does not" {
+        testApplication {
+          application { module() }
+          val noRedirectClient = createClient { followRedirects = false }
+
+          client.get("/edit?account=testuser").status shouldBe HttpStatusCode.OK
+          client.get("/github?edit&account=testuser").status shouldBe HttpStatusCode.OK
+          val registry = application.meterRegistry.shouldNotBeNull()
+          val errors = { registry.get("srcref.resolutions").tag("outcome", "error").counter().count() }
+          errors() shouldBe 0.0
+
+          noRedirectClient.get("/github?account=testuser").apply {
+            status shouldBe HttpStatusCode.Found
+            headers[HttpHeaders.Location].shouldNotBeNull() shouldContain "/problem?"
+          }
+          errors() shouldBe 1.0
+        }
+      }
+
       "GET /threaddump returns content" {
         testApplication {
           application { module() }

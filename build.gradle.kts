@@ -96,6 +96,10 @@ fun Project.configureKotlin() {
     // the call. Netty (brought by prometheus-proxy's gRPC transport) uses sun.misc.Unsafe for direct buffers on
     // Java 24+. The Dockerfile's ENTRYPOINT passes the same flags.
     jvmArgs("--enable-native-access=ALL-UNNAMED", "--sun-misc-unsafe-memory-access=allow")
+    // module() reads the PROMETHEUS_* variables through configureMetrics(), and PROMETHEUS_PROXY or the agent's own
+    // PROXY_HOSTNAME starts the embedded agent. Drop them, so a developer's shell can't start an agent in every
+    // testApplication { module() } or change the settings the tests expect.
+    environment.keys.removeIf { it.startsWith("PROMETHEUS_") || it == "PROXY_HOSTNAME" }
   }
 
   // Run the unused-return-value checker over production code only. Kotest's

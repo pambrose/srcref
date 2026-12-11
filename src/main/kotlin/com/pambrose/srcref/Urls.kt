@@ -37,6 +37,7 @@ import com.pambrose.srcref.QueryParams.REPO
 import com.pambrose.srcref.SrcrefMetrics.ResolutionOutcome
 import com.pambrose.srcref.pages.Common.hasValues
 import java.util.regex.PatternSyntaxException
+import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeSource.Monotonic
 import kotlin.time.measureTimedValue
@@ -101,7 +102,6 @@ object Urls {
     prefix: String,
   ): Pair<String, String> {
     if (!params.hasValues()) return "" to ""
-    val start = Monotonic.markNow()
     return runCatching {
       val account = ACCOUNT.required(params)
       val repo = REPO.required(params)
@@ -122,7 +122,7 @@ object Urls {
           offset = beginOffset,
           topDown = BEGIN_TOPDOWN.defaultIfNull(params).toBoolean(),
           desc = "begin",
-        ).also { if (it < 1) throw IllegalArgumentException("Begin line number is less than 1") }
+        ).also { require(it >= 1) { "Begin line number is less than 1" } }
 
       val endLinenum =
         if (END_REGEX.defaultIfNull(params).isBlank()) {
@@ -137,17 +137,36 @@ object Urls {
             offset = endOffset,
             topDown = END_TOPDOWN.defaultIfNull(params).toBoolean(),
             desc = "end",
-          ).also { if (it < 1) throw IllegalArgumentException("End line number is less than 1") }
+          ).also { require(it >= 1) { "End line number is less than 1" } }
         }
       githubSourceUrl(account, repo, branch, path, beginLinenum, endLinenum) to ""
-    }.onSuccess {
-      SrcrefMetrics.current.recordResolution(ResolutionOutcome.SUCCESS, start.elapsedNow())
     }.getOrElse { e ->
-      SrcrefMetrics.current.recordResolution(ResolutionOutcome.ERROR, start.elapsedNow())
+      // runCatching also catches cancellation (e.g., the client disconnected), which must propagate
+      if (e is CancellationException) throw e
       val msg = "${e::class.simpleName}: ${e.message}"
       logger.info { "Input problem: $msg $params" }
       "$prefix/$PROBLEM?$MSG=${msg.encode()}&${params.toQueryParams(false)}" to msg
     }
+  }
+
+  /**
+   * Resolves [params] for the `/github` redirect, as [githubRangeUrl] does, and records the resolution's outcome and
+   * duration in [SrcrefMetrics]. The `/edit` page calls [githubRangeUrl] directly, so its previews are not counted.
+   * Params with no values record nothing.
+   *
+   * @return the GitHub permalink, the `/problem` URL, or an empty string when [params] have no values.
+   */
+  internal suspend fun githubRedirectUrl(
+    params: Map<String, String?>,
+    prefix: String,
+  ): String {
+    val start = Monotonic.markNow()
+    val (url, msg) = githubRangeUrl(params, prefix)
+    if (url.isNotEmpty()) {
+      val outcome = if (msg.isEmpty()) ResolutionOutcome.SUCCESS else ResolutionOutcome.ERROR
+      SrcrefMetrics.current.recordResolution(outcome, start.elapsedNow())
+    }
+    return url
   }
 
   private fun githubSourceUrl(

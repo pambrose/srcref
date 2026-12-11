@@ -29,14 +29,18 @@ import kotlin.time.toJavaDuration
  * Application-specific Micrometer metrics for srcref, exported alongside Ktor HTTP and JVM metrics.
  *
  * Registered meters (exported with Prometheus naming conventions):
- * - `srcref_resolutions_total{outcome}` — permalink resolution attempts (`success`, `error`)
- * - `srcref_resolution_duration_seconds{outcome}` — end-to-end permalink resolution duration
+ * - `srcref_resolutions_total{outcome}` — `/github` permalink redirects (`success`, `error`); `/edit` previews are not
+ *   counted
+ * - `srcref_resolution_duration_seconds{outcome}` — end-to-end `/github` permalink resolution duration
  * - `srcref_regex_duration_seconds` — individual regex line-matching duration
- * - `srcref_github_fetches_total{outcome}` — GitHub raw file fetches (`cache_hit`, `cache_miss`, `rejected`, `error`)
- * - `srcref_github_fetch_duration_seconds` — upstream GitHub raw file HTTP fetch duration
+ * - `srcref_github_fetches_total{outcome}` — GitHub raw file fetches (`cache_hit`, `cache_miss`, `not_found`,
+ *   `rejected`, `error`)
+ * - `srcref_github_fetch_duration_seconds{outcome}` — upstream GitHub raw file HTTP fetch duration
  * - `srcref_cache_entries` — current number of entries in [ContentCache]
  * - `srcref_cache_bytes` — total cached content bytes in [ContentCache]
  * - `srcref_cache_evictions_total` — total entries evicted by LRU cache cleanup
+ *
+ * A fetch or resolution cancelled because the client disconnected is not recorded.
  */
 internal class SrcrefMetrics(
   registry: MeterRegistry,
@@ -54,7 +58,14 @@ internal class SrcrefMetrics(
   ) {
     CACHE_HIT("cache_hit"),
     CACHE_MISS("cache_miss"),
+
+    // GitHub returned 404: usually a mistyped account, repo, branch, or path, so kept apart from ERROR
+    NOT_FOUND("not_found"),
+
+    // Binary content, or larger than MAX_LENGTH
     REJECTED("rejected"),
+
+    // Any other HTTP error status, or a network failure
     ERROR("error"),
   }
 
@@ -97,14 +108,18 @@ internal class SrcrefMetrics(
         .register(registry)
     }
 
-  private val githubFetchDuration =
-    Timer
-      .builder("srcref.github.fetch.duration")
-      .description("Duration of upstream GitHub raw file HTTP fetches")
-      .publishPercentileHistogram()
-      .minimumExpectedValue(JavaDuration.ofMillis(10))
-      .maximumExpectedValue(JavaDuration.ofSeconds(30))
-      .register(registry)
+  // Tagged by outcome so fast 304 revalidations don't hide the duration of full downloads (cache_miss)
+  private val githubFetchDurations =
+    FetchOutcome.entries.associateWith { outcome ->
+      Timer
+        .builder("srcref.github.fetch.duration")
+        .description("Duration of upstream GitHub raw file HTTP fetches by outcome")
+        .tag("outcome", outcome.label)
+        .publishPercentileHistogram()
+        .minimumExpectedValue(JavaDuration.ofMillis(10))
+        .maximumExpectedValue(JavaDuration.ofSeconds(30))
+        .register(registry)
+    }
 
   private val cacheEvictions =
     Counter
@@ -144,7 +159,7 @@ internal class SrcrefMetrics(
     duration: Duration,
   ) {
     githubFetches.getValue(outcome).increment()
-    githubFetchDuration.record(duration.toJavaDuration())
+    githubFetchDurations.getValue(outcome).record(duration.toJavaDuration())
   }
 
   fun recordCacheEvictions(count: Int) {

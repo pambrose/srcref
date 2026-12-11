@@ -25,6 +25,7 @@ import com.pambrose.srcref.SrcrefMetrics.FetchOutcome
 import com.pambrose.srcref.SrcrefMetrics.ResolutionOutcome
 import com.pambrose.srcref.Urls.calcLineNumber
 import com.pambrose.srcref.Urls.githubRangeUrl
+import com.pambrose.srcref.Urls.githubRedirectUrl
 import com.pambrose.srcref.agentStatusText
 import com.pambrose.srcref.envOrDefault
 import io.kotest.assertions.throwables.shouldThrow
@@ -43,186 +44,253 @@ import io.ktor.server.response.respondBytes
 import io.ktor.server.response.respondText
 import io.ktor.server.routing.get
 import io.ktor.server.routing.routing
+import io.micrometer.core.instrument.MeterRegistry
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import io.micrometer.prometheusmetrics.PrometheusConfig
 import io.micrometer.prometheusmetrics.PrometheusMeterRegistry
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
-class SrcrefMetricsTest :
-  StringSpec(
-    {
-      lateinit var server: EmbeddedServer<*, *>
-      var port = 0
-      val etag = AtomicReference("")
-      val contentType = AtomicReference("text/plain; charset=UTF-8")
+class SrcrefMetricsTest : StringSpec() {
+  private lateinit var server: EmbeddedServer<*, *>
+  private var port = 0
+  private val etag = AtomicReference("")
+  private val contentType = AtomicReference("text/plain; charset=UTF-8")
+  private val slowRequestArrived = AtomicReference<CompletableDeferred<Unit>?>(null)
 
-      beforeSpec {
-        server =
-          embeddedServer(CIO, port = 0) {
-            routing {
-              get("/file") {
-                etag.get().takeIf { it.isNotEmpty() }?.let {
-                  call.response.header(HttpHeaders.ETag, it)
-                  if (call.request.headers[HttpHeaders.IfNoneMatch] == it) {
-                    call.respondBytes(ByteArray(0), status = HttpStatusCode.NotModified)
-                    return@get
-                  }
+  private fun MeterRegistry.fetches(outcome: FetchOutcome) =
+    get("srcref.github.fetches").tag("outcome", outcome.label).counter().count()
+
+  private fun MeterRegistry.fetchTimerCount(outcome: FetchOutcome) =
+    get("srcref.github.fetch.duration").tag("outcome", outcome.label).timer().count()
+
+  private fun MeterRegistry.resolutions(outcome: ResolutionOutcome) =
+    get("srcref.resolutions").tag("outcome", outcome.label).counter().count()
+
+  init {
+    beforeSpec {
+      server =
+        embeddedServer(CIO, port = 0) {
+          routing {
+            get("/file") {
+              etag.get().takeIf { it.isNotEmpty() }?.let {
+                call.response.header(HttpHeaders.ETag, it)
+                if (call.request.headers[HttpHeaders.IfNoneMatch] == it) {
+                  call.respondBytes(ByteArray(0), status = HttpStatusCode.NotModified)
+                  return@get
                 }
-                call.respondText("alpha\nbeta\ngamma", ContentType.parse(contentType.get()))
               }
+              call.respondText("alpha\nbeta\ngamma", ContentType.parse(contentType.get()))
+            }
+            // What raw.githubusercontent.com returns for a mistyped path
+            get("/missing") {
+              call.respondText("404: Not Found", ContentType.Text.Plain, HttpStatusCode.NotFound)
+            }
+            get("/forbidden") {
+              call.respondText("Forbidden", ContentType.Text.Plain, HttpStatusCode.Forbidden)
+            }
+            get("/slow") {
+              slowRequestArrived.get()?.complete(Unit)
+              delay(30.seconds)
+              call.respondText("late")
             }
           }
-        server.startSuspend(wait = false)
-        port = server.engine.resolvedConnectors().first().port
-      }
-
-      afterSpec {
-        server.stopSuspend(0, 0)
-        SrcrefMetrics.install(SimpleMeterRegistry())
-      }
-
-      "all custom srcref meters are pre-registered and exported in Prometheus format" {
-        val registry = PrometheusMeterRegistry(PrometheusConfig.DEFAULT)
-        val cache = ContentCache()
-        SrcrefMetrics(registry, cache)
-
-        val scrape = registry.scrape()
-        scrape shouldContain "srcref_resolutions_total{outcome=\"success\"} 0.0"
-        scrape shouldContain "srcref_resolutions_total{outcome=\"error\"} 0.0"
-        scrape shouldContain "srcref_resolution_duration_seconds_count{outcome=\"success\"} 0"
-        scrape shouldContain "srcref_resolution_duration_seconds_count{outcome=\"error\"} 0"
-        scrape shouldContain "srcref_regex_duration_seconds_count 0"
-        scrape shouldContain "srcref_github_fetches_total{outcome=\"cache_hit\"} 0.0"
-        scrape shouldContain "srcref_github_fetches_total{outcome=\"cache_miss\"} 0.0"
-        scrape shouldContain "srcref_github_fetches_total{outcome=\"rejected\"} 0.0"
-        scrape shouldContain "srcref_github_fetches_total{outcome=\"error\"} 0.0"
-        scrape shouldContain "srcref_github_fetch_duration_seconds_count 0"
-        scrape shouldContain "srcref_cache_entries 0.0"
-        scrape shouldContain "srcref_cache_bytes 0.0"
-        scrape shouldContain "srcref_cache_evictions_total 0.0"
-      }
-
-      "record methods update counters and timers" {
-        val registry = SimpleMeterRegistry()
-        val cache = ContentCache()
-        val metrics = SrcrefMetrics(registry, cache)
-
-        metrics.recordResolution(ResolutionOutcome.SUCCESS, 15.milliseconds)
-        metrics.recordResolution(ResolutionOutcome.ERROR, 5.milliseconds)
-        metrics.recordRegexMatch(2.milliseconds)
-        metrics.recordFetch(FetchOutcome.CACHE_HIT, 10.milliseconds)
-        metrics.recordFetch(FetchOutcome.CACHE_MISS, 25.milliseconds)
-        metrics.recordFetch(FetchOutcome.REJECTED, 3.milliseconds)
-        metrics.recordFetch(FetchOutcome.ERROR, 8.milliseconds)
-        metrics.recordCacheEvictions(0)
-        metrics.recordCacheEvictions(-1)
-        metrics.recordCacheEvictions(3)
-
-        registry.get("srcref.resolutions").tag("outcome", "success").counter().count() shouldBe 1.0
-        registry.get("srcref.resolutions").tag("outcome", "error").counter().count() shouldBe 1.0
-        registry.get("srcref.resolution.duration").tag("outcome", "success").timer().count() shouldBe 1L
-        registry.get("srcref.resolution.duration").tag("outcome", "error").timer().count() shouldBe 1L
-        registry.get("srcref.regex.duration").timer().count() shouldBe 1L
-        registry.get("srcref.github.fetches").tag("outcome", "cache_hit").counter().count() shouldBe 1.0
-        registry.get("srcref.github.fetches").tag("outcome", "cache_miss").counter().count() shouldBe 1.0
-        registry.get("srcref.github.fetches").tag("outcome", "rejected").counter().count() shouldBe 1.0
-        registry.get("srcref.github.fetches").tag("outcome", "error").counter().count() shouldBe 1.0
-        registry.get("srcref.github.fetch.duration").timer().count() shouldBe 4L
-        registry.get("srcref.cache.evictions").counter().count() shouldBe 3.0
-      }
-
-      "cache gauges and evictOverflow track entries, bytes, and LRU evictions" {
-        val registry = SimpleMeterRegistry()
-        val cache = ContentCache(maxCacheSize = 2)
-        SrcrefMetrics.install(registry, cache)
-
-        cache["u1"] = CacheContent(["a"], "e1", 100)
-        Thread.sleep(15)
-        cache["u2"] = CacheContent(["b"], "e2", 250)
-        Thread.sleep(15)
-        cache["u3"] = CacheContent(["c"], "e3", 400)
-
-        registry.get("srcref.cache.entries").gauge().value() shouldBe 3.0
-        registry.get("srcref.cache.bytes").gauge().value() shouldBe 750.0
-
-        val evicted = cache.evictOverflow()
-        evicted shouldBe 1
-        cache["u1"] shouldBe null
-        registry.get("srcref.cache.entries").gauge().value() shouldBe 2.0
-        registry.get("srcref.cache.bytes").gauge().value() shouldBe 650.0
-        registry.get("srcref.cache.evictions").counter().count() shouldBe 1.0
-
-        cache.evictOverflow() shouldBe 0
-        registry.get("srcref.cache.evictions").counter().count() shouldBe 1.0
-      }
-
-      "githubRangeUrl skips metrics for empty params and records error metrics on invalid params" {
-        val registry = SimpleMeterRegistry()
-        SrcrefMetrics.install(registry)
-
-        githubRangeUrl(emptyMap(), "http://localhost:8080")
-        registry.get("srcref.resolutions").tag("outcome", "success").counter().count() shouldBe 0.0
-        registry.get("srcref.resolutions").tag("outcome", "error").counter().count() shouldBe 0.0
-
-        githubRangeUrl(mapOf("account" to "pambrose"), "http://localhost:8080")
-        registry.get("srcref.resolutions").tag("outcome", "error").counter().count() shouldBe 1.0
-        registry.get("srcref.resolution.duration").tag("outcome", "error").timer().count() shouldBe 1L
-      }
-
-      "calcLineNumber records regex timing on both match and error" {
-        val registry = SimpleMeterRegistry()
-        SrcrefMetrics.install(registry)
-
-        calcLineNumber(["first", "second"], "second", 1, 0, true) shouldBe 2
-        shouldThrow<IllegalArgumentException> {
-          calcLineNumber(["first", "second"], "missing", 1, 0, true)
         }
+      server.startSuspend(wait = false)
+      port = server.engine.resolvedConnectors().first().port
+    }
 
-        val timer = registry.get("srcref.regex.duration").timer()
-        timer.count() shouldBe 2L
-        timer.totalTime(java.util.concurrent.TimeUnit.NANOSECONDS) shouldBeGreaterThanOrEqual 0.0
+    afterSpec {
+      server.stopSuspend(0, 0)
+      SrcrefMetrics.install(SimpleMeterRegistry())
+    }
+
+    "all custom srcref meters are pre-registered and exported in Prometheus format" {
+      val registry = PrometheusMeterRegistry(PrometheusConfig.DEFAULT)
+      val cache = ContentCache()
+      SrcrefMetrics(registry, cache)
+
+      val scrape = registry.scrape()
+      scrape shouldContain "srcref_resolutions_total{outcome=\"success\"} 0.0"
+      scrape shouldContain "srcref_resolutions_total{outcome=\"error\"} 0.0"
+      scrape shouldContain "srcref_resolution_duration_seconds_count{outcome=\"success\"} 0"
+      scrape shouldContain "srcref_resolution_duration_seconds_count{outcome=\"error\"} 0"
+      scrape shouldContain "srcref_regex_duration_seconds_count 0"
+      FetchOutcome.entries.forEach { outcome ->
+        scrape shouldContain "srcref_github_fetches_total{outcome=\"${outcome.label}\"} 0.0"
+        scrape shouldContain "srcref_github_fetch_duration_seconds_count{outcome=\"${outcome.label}\"} 0"
+      }
+      scrape shouldContain "srcref_cache_entries 0.0"
+      scrape shouldContain "srcref_cache_bytes 0.0"
+      scrape shouldContain "srcref_cache_evictions_total 0.0"
+    }
+
+    "record methods update counters and timers" {
+      val registry = SimpleMeterRegistry()
+      val cache = ContentCache()
+      val metrics = SrcrefMetrics(registry, cache)
+
+      metrics.recordResolution(ResolutionOutcome.SUCCESS, 15.milliseconds)
+      metrics.recordResolution(ResolutionOutcome.ERROR, 5.milliseconds)
+      metrics.recordRegexMatch(2.milliseconds)
+      FetchOutcome.entries.forEach { metrics.recordFetch(it, 10.milliseconds) }
+      metrics.recordFetch(FetchOutcome.CACHE_MISS, 25.milliseconds)
+      metrics.recordCacheEvictions(0)
+      metrics.recordCacheEvictions(-1)
+      metrics.recordCacheEvictions(3)
+
+      registry.resolutions(ResolutionOutcome.SUCCESS) shouldBe 1.0
+      registry.resolutions(ResolutionOutcome.ERROR) shouldBe 1.0
+      registry.get("srcref.resolution.duration").tag("outcome", "success").timer().count() shouldBe 1L
+      registry.get("srcref.resolution.duration").tag("outcome", "error").timer().count() shouldBe 1L
+      registry.get("srcref.regex.duration").timer().count() shouldBe 1L
+      FetchOutcome.entries.filter { it != FetchOutcome.CACHE_MISS }.forEach { outcome ->
+        registry.fetches(outcome) shouldBe 1.0
+        registry.fetchTimerCount(outcome) shouldBe 1L
+      }
+      // Each outcome has its own timer, so a slow download isn't averaged in with fast 304 revalidations
+      registry.fetches(FetchOutcome.CACHE_MISS) shouldBe 2.0
+      registry.fetchTimerCount(FetchOutcome.CACHE_MISS) shouldBe 2L
+      registry
+        .get("srcref.github.fetch.duration")
+        .tag("outcome", FetchOutcome.CACHE_MISS.label)
+        .timer()
+        .totalTime(TimeUnit.MILLISECONDS) shouldBe 35.0
+      registry.get("srcref.cache.evictions").counter().count() shouldBe 3.0
+    }
+
+    "cache gauges and evictOverflow track entries, bytes, and LRU evictions" {
+      val registry = SimpleMeterRegistry()
+      val cache = ContentCache(maxCacheSize = 2)
+      SrcrefMetrics.install(registry, cache)
+
+      cache["u1"] = CacheContent(["a"], "e1", 100)
+      Thread.sleep(15)
+      cache["u2"] = CacheContent(["b"], "e2", 250)
+      Thread.sleep(15)
+      cache["u3"] = CacheContent(["c"], "e3", 400)
+
+      registry.get("srcref.cache.entries").gauge().value() shouldBe 3.0
+      registry.get("srcref.cache.bytes").gauge().value() shouldBe 750.0
+
+      val evicted = cache.evictOverflow()
+      evicted shouldBe 1
+      cache["u1"] shouldBe null
+      registry.get("srcref.cache.entries").gauge().value() shouldBe 2.0
+      registry.get("srcref.cache.bytes").gauge().value() shouldBe 650.0
+      registry.get("srcref.cache.evictions").counter().count() shouldBe 1.0
+
+      cache.evictOverflow() shouldBe 0
+      registry.get("srcref.cache.evictions").counter().count() shouldBe 1.0
+    }
+
+    "githubRedirectUrl records resolutions, while githubRangeUrl, which /edit calls, does not" {
+      val registry = SimpleMeterRegistry()
+      SrcrefMetrics.install(registry)
+      val invalidParams = mapOf("account" to "pambrose")
+
+      githubRedirectUrl(emptyMap(), "http://localhost:8080") shouldBe ""
+      registry.resolutions(ResolutionOutcome.SUCCESS) shouldBe 0.0
+      registry.resolutions(ResolutionOutcome.ERROR) shouldBe 0.0
+
+      githubRangeUrl(invalidParams, "http://localhost:8080").second shouldContain "Missing: repo value"
+      registry.resolutions(ResolutionOutcome.ERROR) shouldBe 0.0
+
+      githubRedirectUrl(invalidParams, "http://localhost:8080") shouldContain "/problem?"
+      registry.resolutions(ResolutionOutcome.ERROR) shouldBe 1.0
+      registry.get("srcref.resolution.duration").tag("outcome", "error").timer().count() shouldBe 1L
+    }
+
+    "calcLineNumber records regex timing on both match and error" {
+      val registry = SimpleMeterRegistry()
+      SrcrefMetrics.install(registry)
+
+      calcLineNumber(["first", "second"], "second", 1, 0, true) shouldBe 2
+      shouldThrow<IllegalArgumentException> {
+        calcLineNumber(["first", "second"], "missing", 1, 0, true)
       }
 
-      "fetchContent records cache_miss, cache_hit, and rejected fetch metrics" {
-        val registry = SimpleMeterRegistry()
-        SrcrefMetrics.install(registry)
+      val timer = registry.get("srcref.regex.duration").timer()
+      timer.count() shouldBe 2L
+      timer.totalTime(TimeUnit.NANOSECONDS) shouldBeGreaterThanOrEqual 0.0
+    }
 
-        etag.set("\"metrics-etag\"")
+    "fetchContent records cache_miss, cache_hit, rejected, and error fetch metrics" {
+      val registry = SimpleMeterRegistry()
+      SrcrefMetrics.install(registry)
+
+      etag.set("\"metrics-etag\"")
+      contentType.set("text/plain; charset=UTF-8")
+      val okUrl = "http://localhost:$port/file?metrics-ok"
+      contentCache.remove(okUrl)
+      try {
+        fetchContent(okUrl)
+        fetchContent(okUrl)
+
+        contentType.set("image/png")
+        val rejectedUrl = "http://localhost:$port/file?metrics-rejected"
+        contentCache.remove(rejectedUrl)
+        shouldThrow<IllegalArgumentException> { fetchContent(rejectedUrl) }
+
+        val unreachableUrl = "http://127.0.0.1:1/unreachable"
+        shouldThrow<Exception> { fetchContent(unreachableUrl) }
+
+        listOf(FetchOutcome.CACHE_MISS, FetchOutcome.CACHE_HIT, FetchOutcome.REJECTED, FetchOutcome.ERROR)
+          .forEach { outcome ->
+            registry.fetches(outcome) shouldBe 1.0
+            registry.fetchTimerCount(outcome) shouldBe 1L
+          }
+      } finally {
         contentType.set("text/plain; charset=UTF-8")
-        val okUrl = "http://localhost:$port/file?metrics-ok"
         contentCache.remove(okUrl)
-        try {
-          fetchContent(okUrl)
-          fetchContent(okUrl)
-
-          contentType.set("image/png")
-          val rejectedUrl = "http://localhost:$port/file?metrics-rejected"
-          contentCache.remove(rejectedUrl)
-          shouldThrow<IllegalArgumentException> { fetchContent(rejectedUrl) }
-
-          val unreachableUrl = "http://127.0.0.1:1/unreachable"
-          shouldThrow<Exception> { fetchContent(unreachableUrl) }
-
-          registry.get("srcref.github.fetches").tag("outcome", "cache_miss").counter().count() shouldBe 1.0
-          registry.get("srcref.github.fetches").tag("outcome", "cache_hit").counter().count() shouldBe 1.0
-          registry.get("srcref.github.fetches").tag("outcome", "rejected").counter().count() shouldBe 1.0
-          registry.get("srcref.github.fetches").tag("outcome", "error").counter().count() shouldBe 1.0
-          registry.get("srcref.github.fetch.duration").timer().count() shouldBe 4L
-        } finally {
-          contentCache.remove(okUrl)
-        }
       }
+    }
 
-      "agentStatusText returns off for null agent" {
-        agentStatusText(null) shouldBe "off"
-      }
+    "fetchContent fails on an HTTP error status instead of returning the error page as the file" {
+      val registry = SimpleMeterRegistry()
+      SrcrefMetrics.install(registry)
 
-      "envOrDefault returns trimmed value when present and default when absent or blank" {
-        envOrDefault("KEY", "fallback") { "  custom_path  " } shouldBe "custom_path"
-        envOrDefault("KEY", "fallback") { null } shouldBe "fallback"
-        envOrDefault("KEY", "fallback") { "" } shouldBe "fallback"
-        envOrDefault("KEY", "fallback") { "   " } shouldBe "fallback"
-      }
-    },
-  )
+      val notFound = shouldThrow<IllegalArgumentException> { fetchContent("http://localhost:$port/missing") }
+      notFound.message shouldContain "File not found"
+      registry.fetches(FetchOutcome.NOT_FOUND) shouldBe 1.0
+      registry.fetchTimerCount(FetchOutcome.NOT_FOUND) shouldBe 1L
+
+      val forbidden = shouldThrow<IllegalStateException> { fetchContent("http://localhost:$port/forbidden") }
+      forbidden.message shouldContain "HTTP 403"
+      registry.fetches(FetchOutcome.ERROR) shouldBe 1.0
+
+      registry.fetches(FetchOutcome.CACHE_MISS) shouldBe 0.0
+    }
+
+    "a fetch cancelled because the client left records no fetch metric" {
+      val registry = SimpleMeterRegistry()
+      SrcrefMetrics.install(registry)
+      val arrived = CompletableDeferred<Unit>()
+      slowRequestArrived.set(arrived)
+
+      val fetch = launch { fetchContent("http://localhost:$port/slow") }
+      arrived.await()
+      fetch.cancelAndJoin()
+
+      registry.get("srcref.github.fetches").counters().sumOf { it.count() } shouldBe 0.0
+      registry.get("srcref.github.fetch.duration").timers().sumOf { it.count() } shouldBe 0L
+    }
+
+    "agentStatusText returns off for null agent" {
+      agentStatusText(null) shouldBe "off"
+    }
+
+    "envOrDefault returns trimmed value when present and default when absent or blank" {
+      envOrDefault("KEY", "fallback") { "  custom_path  " } shouldBe "custom_path"
+      envOrDefault("KEY", "fallback") { null } shouldBe "fallback"
+      envOrDefault("KEY", "fallback") { "" } shouldBe "fallback"
+      envOrDefault("KEY", "fallback") { "   " } shouldBe "fallback"
+    }
+  }
+}

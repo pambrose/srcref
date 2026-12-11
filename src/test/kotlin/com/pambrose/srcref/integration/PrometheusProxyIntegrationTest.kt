@@ -76,9 +76,12 @@ class PrometheusProxyIntegrationTest : StringSpec() {
         }
         startApplication()
 
-        // Generate HTTP traffic and a resolution error so both Ktor and srcref counters are non-zero.
+        // Generate HTTP traffic and a resolution error so both Ktor and srcref counters are non-zero. Only the /github
+        // redirect counts as a resolution; it redirects to /problem, since the repo and path are missing.
         client.get("/ping").status shouldBe HttpStatusCode.OK
-        client.get("/edit?account=testuser").status shouldBe HttpStatusCode.OK
+        createClient { followRedirects = false }
+          .get("/github?account=testuser")
+          .status shouldBe HttpStatusCode.Found
 
         val appMetricsBody =
           eventually(30.seconds) {

@@ -27,7 +27,7 @@ import com.pambrose.srcref.Endpoints.THREADDUMP
 import com.pambrose.srcref.Endpoints.VERSION
 import com.pambrose.srcref.Endpoints.WHAT
 import com.pambrose.srcref.Urls.MSG
-import com.pambrose.srcref.Urls.githubRangeUrl
+import com.pambrose.srcref.Urls.githubRedirectUrl
 import com.pambrose.srcref.pages.Cache.displayCache
 import com.pambrose.srcref.pages.Common.URL_PREFIX
 import com.pambrose.srcref.pages.Edit.displayEdit
@@ -72,7 +72,7 @@ object Routes {
         if (call.request.queryParameters.contains(EDIT.path)) {
           displayEdit(params)
         } else {
-          redirectTo { githubRangeUrl(params, URL_PREFIX).first }
+          redirectTo { githubRedirectUrl(params, URL_PREFIX) }
         }
       }
 
