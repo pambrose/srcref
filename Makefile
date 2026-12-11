@@ -20,7 +20,7 @@ LOCAL_IMAGE := srcref:local
 # `make release` publishes only from a clean, up-to-date checkout of this branch whose GitHub CI has passed.
 RELEASE_BRANCH ?= master
 MAVEN_CENTRAL_URL := https://repo1.maven.org/maven2/com/pambrose/srcref
-# The files "Version Management" in CLAUDE.md bumps to the new version; release-check fails if one doesn't mention
+# The files "Version Management" in AGENTS.md bumps to the new version; release-check fails if one doesn't mention
 # VERSION. Keep the two lists in step.
 RELEASE_VERSION_FILES := README.md website/srcref/docs/api.md website/srcref/docs/getting-started.md
 # HEAD when make started. `release` passes it on to `_confirm-release`, which publishes nothing if HEAD has moved
@@ -181,7 +181,7 @@ release-check: _require-final-version _check-gpg-env _check-maven-central-env  #
 		|| { echo "ERROR: RELEASE_NOTES.md has no [v$(VERSION)] section" >&2; exit 1; }
 	@missing=$$(for f in $(RELEASE_VERSION_FILES); do grep -qF '$(VERSION)' "$$f" || echo "  $$f"; done); \
 	[ -z "$$missing" ] \
-		|| { printf 'ERROR: not bumped to $(VERSION) (see Version Management in CLAUDE.md):\n%s\n' "$$missing" >&2; exit 1; }
+		|| { printf 'ERROR: not bumped to $(VERSION) (see Version Management in AGENTS.md):\n%s\n' "$$missing" >&2; exit 1; }
 	@docker info >/dev/null 2>&1 \
 		|| { echo "ERROR: Docker isn't running; docker-push needs it" >&2; exit 1; }
 	@git fetch -q origin $(RELEASE_BRANCH) \

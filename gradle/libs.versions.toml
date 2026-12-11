@@ -1,6 +1,6 @@
 [versions]
 # Toolchain
-gradle-wrapper = "9.9.3"
+gradle-wrapper = "9.9.4"
 jvm = "17"
 # The Java the Docker image runs on, and so the one the tests run on. Keep in step with the Dockerfile's base image.
 jre = "25"
@@ -8,9 +8,9 @@ jre = "25"
 # Plugins
 kotlin = "2.5.0"
 buildconfig = "6.1.2"
-detekt = "2.0.0-alpha.6"
+detekt = "2.0.0-alpha.8"
 gradle-plugins = "1.1.10"
-dokka = "2.3.0"
+dokka = "2.3.1"
 kover = "0.9.11"
 maven-publish = "0.37.0"
 versions = "0.67.0"
@@ -23,9 +23,9 @@ ktor = "3.6.2"
 logback = "1.6.8"
 logging = "8.0.7"
 micrometer = "1.18.0"
-prometheus-proxy = "4.9.0"
+prometheus-proxy = "4.10.0"
 text = "1.15.0"
-utils = "5.5.0"
+utils = "6.0.0"
 
 [libraries]
 # Kotlin

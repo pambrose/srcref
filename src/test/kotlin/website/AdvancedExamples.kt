@@ -42,7 +42,7 @@ object AdvancedExamples {
       repo = "srcref",
       path = "src/main/kotlin/com/pambrose/srcref/Urls.kt",
       beginRegex = "internal fun calcLineNumber",
-      endRegex = "^\\ \\ \\}",
+      endRegex = """^\ \ \}""",
       endOccurrence = 1,
       endTopDown = false,
     )
@@ -57,7 +57,7 @@ object AdvancedExamples {
       path = "src/main/kotlin/com/pambrose/srcref/Urls.kt",
       beginRegex = "internal fun calcLineNumber",
       beginOffset = 1,
-      endRegex = "^\\ \\ \\}",
+      endRegex = """^\ \ \}""",
       endOccurrence = 1,
       endTopDown = false,
       endOffset = -1,
@@ -96,7 +96,7 @@ object AdvancedExamples {
       repo = "srcref",
       path = "src/main/kotlin/com/pambrose/srcref/ContentCache.kt",
       beginRegex = "companion object",
-      endRegex = "^\\ \\ \\}",
+      endRegex = """^\ \ \}""",
       endTopDown = false,
     )
   // --8<-- [end:companion-object]
@@ -109,7 +109,7 @@ object AdvancedExamples {
       repo = "srcref",
       path = "src/main/kotlin/com/pambrose/srcref/ContentCache.kt",
       beginRegex = "return when",
-      endRegex = "^\\ \\ \\ \\ \\ \\ \\}",
+      endRegex = """^\ \ \ \ \ \ \}""",
       endTopDown = false,
     )
   // --8<-- [end:when-expression]
@@ -135,7 +135,7 @@ object AdvancedExamples {
       repo = "srcref",
       path = "src/main/kotlin/com/pambrose/srcref/Api.kt",
       beginRegex = "fun srcrefUrl\\(",
-      endRegex = "^\\ \\ \\)",
+      endRegex = """^\ \ \)""",
       endTopDown = false,
     )
   // In Markdown: [View the srcrefUrl() function]($markdownLink)
@@ -161,7 +161,7 @@ object AdvancedExamples {
       account = "pambrose",
       repo = "srcref",
       path = "src/main/kotlin/com/pambrose/srcref/Routes.kt",
-      beginRegex = "get\\(GITHUB\\.path\\)",
+      beginRegex = """get\(GITHUB\.path\)""",
       endRegex = "^\\s+\\}",
       endOccurrence = 1,
     )
