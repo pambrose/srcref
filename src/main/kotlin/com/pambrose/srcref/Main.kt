@@ -56,7 +56,7 @@ import org.slf4j.event.Level
 )
 object Main {
   internal val logger = KotlinLogging.logger {}
-  internal val excludedEndpoints = ["/${PING.path}"]
+  internal val excludedEndpoints = ["/${PING.path}", AGENT_HEALTH_PATH]
 
   @JvmStatic
   fun main(args: Array<String>) {
@@ -80,6 +80,7 @@ fun String.startsWithList(prefixes: Iterable<String>) = prefixes.any { startsWit
  * Ktor application module that installs middleware and configures routes.
  *
  * Middleware installed:
+ * - Micrometer metrics and the embedded Prometheus Proxy agent (via [configureMetrics]).
  * - [CallLogging] — request logging (excludes health checks and common bot probes).
  * - [DefaultHeaders] — standard HTTP response headers.
  * - [StatusPages] — custom 404 handling.
@@ -87,6 +88,7 @@ fun String.startsWithList(prefixes: Iterable<String>) = prefixes.any { startsWit
  * - [AutoHeadResponse] — answers HEAD requests for every GET route, without a body.
  */
 fun Application.module() {
+  configureMetrics()
   install(CallLogging) {
     level = Level.INFO
     filter { call ->

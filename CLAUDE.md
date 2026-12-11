@@ -61,7 +61,8 @@ passes `--output-formatter=plain` for the plugin's full report, which also lists
 ## Architecture
 
 **Entry point**: `Main.kt` — `object Main` with `@JvmStatic fun main()`. Starts a Ktor CIO embedded server, installs
-middleware (CallLogging, DefaultHeaders, StatusPages, Compression, AutoHeadResponse), then calls `configureRoutes()`.
+metrics and the embedded Prometheus Proxy agent (`configureMetrics()`), middleware (CallLogging, DefaultHeaders,
+StatusPages, Compression, AutoHeadResponse), then calls `configureRoutes()`.
 
 **Request flow** (e.g., `GET /github?account=X&repo=Y&...`):
 
@@ -81,6 +82,11 @@ Core modules in `src/main/kotlin/com/pambrose/srcref/`:
 - **QueryParams.kt** — Enum defining all 12 URL query parameters with defaults and validation. Begin params (`bregex`,
   `boccur`, `boffset`, `btopd`) are required; end params (`eregex`, `eoccur`, `eoffset`, `etopd`) are optional.
 - **Routes.kt** — HTTP route definitions. Maps endpoints to handlers.
+- **PrometheusAgent.kt** — Installs `MicrometerMetrics`, registers `SrcrefMetrics`, embeds `PrometheusProxyAgent`
+  (`com.pambrose:prometheus-proxy-ktor`) serving `/srcref_metrics` and `/srcref_agent_metrics` in-process from env
+  vars via `fromEnvironment()`, and defines the `/health/agent` status route.
+- **SrcrefMetrics.kt** — Custom Micrometer metrics for permalink resolutions, regex matching, GitHub fetches, and
+  `ContentCache` gauges/evictions.
 - **Endpoints.kt** — Enum mapping endpoint names to lowercase paths.
 - **Api.kt** — Public `Api.srcrefUrl()` function for programmatic use (available as Maven Central dependency).
 - **pages/** — HTML pages using kotlinx.html DSL. `PageTemplate.kt` is the base template; `Edit.kt` (main form),
@@ -94,8 +100,9 @@ Core modules in `src/main/kotlin/com/pambrose/srcref/`:
 | `/github`      | Redirect to computed GitHub permalink |
 | `/github?edit` | Edit an existing srcref URL           |
 | `/problem`     | Error display with message            |
-| `/ping`        | Health check (`pong`)                 |
-| `/what`        | About srcref                          |
+| `/ping`         | Health check (`pong`)                                    |
+| `/health/agent` | Live Prometheus Proxy agent connection status (always 200) |
+| `/what`         | About srcref                                             |
 | `/cache`       | Cache status table                    |
 | `/version`     | Version and build info                |
 | `/threaddump`  | JVM thread dump (Dropwizard)          |
@@ -110,6 +117,9 @@ Tests in `src/test/kotlin/` use Kotest `StringSpec` with JUnit5 runner:
 - **ApiTest.kt** — `Api.srcrefUrl()`: default/custom params, HTML escaping, URL encoding
 - **QueryParamsTest.kt** — Enum entries, `defaultIfNull()`, `defaultIfBlank()`, `required()` validation
 - **RoutesIntegrationTest.kt** — Full HTTP integration tests using `ktor-server-test-host`
+- **PrometheusProxyIntegrationTest.kt** — End-to-end integration test with an in-process Prometheus Proxy scraping
+  `/srcref_metrics` and `/srcref_agent_metrics` and verifying `/health/agent`
+- **SrcrefMetricsTest.kt** — Unit tests for custom srcref metrics, cache evictions, and agent helpers
 - **BugFixTests.kt** — Regression tests: ETag edge cases, daemon thread, robots.txt, occurrence validation
 - **EndpointsTest.kt**, **CommonTest.kt**, **MainTest.kt** — Unit tests for utilities
 
@@ -118,7 +128,8 @@ project status uses `auto` target with a 0.5% threshold; patch status targets 70
 informational (won't gate PRs); generated `BuildConfig.kt` is ignored.
 
 Test log output is quieted by `src/test/resources/logback-test.xml`, which sets the `io.ktor` logger to
-`WARN` so Ktor test-host startup and `CallLogging` request logs don't clutter test runs.
+`WARN` and `io.prometheus.proxy.ProxyUtils` / `io.prometheus.agent` to `ERROR` so test-host startup, `CallLogging`
+request logs, and integration-test proxy polling don't clutter test runs.
 
 ## Code Style
 
@@ -157,10 +168,12 @@ Edit both together. Neither mentions the version, so a version bump alone does n
 ## Dependencies
 
 Managed via `gradle/libs.versions.toml`. Key frameworks: Ktor (HTTP server/client), kotlinx.html (HTML DSL), Kotest (
-testing), Dropwizard Metrics (JVM metrics), kotlin-logging + Logback, Dokka (KDoc generation). JVM toolchain: Java 17
+testing), Micrometer + `prometheus-proxy-ktor` (metrics & embedded Prometheus Proxy agent), Dropwizard Metrics (JVM
+thread dump), kotlin-logging + Logback, Dokka (KDoc generation). JVM toolchain: Java 17
 (`jvm` in `libs.versions.toml`), so the code and the published library target 17. The tests run on Java 25 (`jre`), the
 Java the Docker image runs; Gradle downloads that JDK through the foojay toolchain resolver if it isn't installed. The
-test JVM, like the image's, gets `--enable-native-access=ALL-UNNAMED` so Jansi's native library loads without a warning.
+test JVM, like the image's, gets `--enable-native-access=ALL-UNNAMED` and `--sun-misc-unsafe-memory-access=allow` so
+Jansi's native library and Netty's gRPC transport run without warnings on Java 25.
 
 Build metadata (VERSION, RELEASE_DATE, BUILD_TIME) is generated at compile time by the `buildconfig` Gradle plugin into
 a `BuildConfig` class.
@@ -231,13 +244,19 @@ Apache License 2.0. See `LICENSE.txt`.
 
 ## Environment Variables
 
-| Variable         | Default               | Purpose                                                                  |
-|------------------|-----------------------|--------------------------------------------------------------------------|
-| `PORT`           | 8080                  | HTTP server port                                                         |
-| `PREFIX`         | http://localhost:8080 | URL prefix for generated links; production sets `https://www.srcref.com` |
-| `DEFAULT_BRANCH` | master                | Default GitHub branch                                                    |
-| `MAX_CACHE_SIZE` | 2048                  | Max cached file entries                                                  |
-| `MAX_LENGTH`     | 5MB                   | Max file size to process                                                 |
+| Variable                        | Default               | Purpose                                                                     |
+|---------------------------------|-----------------------|-----------------------------------------------------------------------------|
+| `PORT`                          | 8080                  | HTTP server port                                                            |
+| `PREFIX`                        | http://localhost:8080 | URL prefix for generated links; production sets `https://www.srcref.com`    |
+| `DEFAULT_BRANCH`                | master                | Default GitHub branch                                                       |
+| `MAX_CACHE_SIZE`                | 2048                  | Max cached file entries                                                     |
+| `MAX_LENGTH`                    | 5MB                   | Max file size to process                                                    |
+| `PROMETHEUS_PROXY`              | _(unset)_             | Prometheus Proxy agent endpoint (`host[:port]`, default 50051); off unset   |
+| `PROMETHEUS_AGENT_TOKEN`        | _(unset)_             | Auth token for the embedded Prometheus Proxy agent                          |
+| `PROMETHEUS_PROXY_CERT`         | _(unset)_             | Proxy TLS CA/server cert (PEM or base64)                                    |
+| `PROMETHEUS_PROXY_AUTHORITY`    | prometheus-proxy      | Expected TLS authority/hostname when `PROMETHEUS_PROXY_CERT` is set         |
+| `PROMETHEUS_METRICS_PATH`       | srcref_metrics        | Proxy path serving srcref, Ktor HTTP, and JVM metrics                       |
+| `PROMETHEUS_AGENT_METRICS_PATH` | srcref_agent_metrics  | Proxy path serving the embedded agent's own metrics                         |
 
 ## Deployment
 
