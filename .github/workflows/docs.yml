@@ -46,7 +46,7 @@ jobs:
           path: website/srcref/site
 
   deploy:
-    if: always()
+    if: github.ref == 'refs/heads/master'
     needs: build
     permissions:
       pages: write

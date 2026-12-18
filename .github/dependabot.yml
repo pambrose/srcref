@@ -7,6 +7,7 @@ updates:
   # Kotlin/JVM dependencies and plugins from gradle/libs.versions.toml
   - package-ecosystem: gradle
     directory: /
+    target-branch: develop
     schedule:
       interval: weekly
     cooldown:

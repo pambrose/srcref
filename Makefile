@@ -259,7 +259,7 @@ release-promote: _require-final-version  ## Fast-forward master to the release (
 	[ -z "$$tagged" ] || [ "$$tagged" = "$$(git rev-parse HEAD)" ] \
 		|| { echo "ERROR: $(VERSION) was released from another commit; check that one out" >&2; exit 1; }
 	@$(MAKE) --no-print-directory docker-verify
-	@git push --force --quiet origin "HEAD:refs/heads/$(RELEASED_BRANCH)" \
+	@git push --quiet origin "HEAD:refs/heads/$(RELEASED_BRANCH)" \
 		&& echo "Fast-forwarded $(RELEASED_BRANCH) to $$(git rev-parse --short HEAD), the $(VERSION) release"
 
 # The Railway targets act on the service this directory is linked to; run `railway link` once first.
