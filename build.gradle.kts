@@ -119,6 +119,10 @@ fun Project.configureTesting() {
     // testApplication { module() } or change the settings the tests expect.
     environment.keys.removeIf { it.startsWith("PROMETHEUS_") || it == "PROXY_HOSTNAME" }
 
+    // BranchWorkflowTest reads the workflows, dependabot.yml, and the Makefile's release targets.
+    inputs.dir(".github").withPropertyName("githubConfig").withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.file("Makefile").withPropertyName("makefile").withPathSensitivity(PathSensitivity.NONE)
+
     testLogging {
       events = setOf(TestLogEvent.PASSED, TestLogEvent.SKIPPED, TestLogEvent.FAILED)
       exceptionFormat = TestExceptionFormat.FULL

@@ -1,6 +1,6 @@
 .PHONY: default help build-all stop clean build tests ci run refresh \
 	fatjar uber run-docker build-docker docker-scan docker-prebuild docker-push docker-verify \
-	release release-check _confirm-release log railway-restart railway-redeploy railway-version dist \
+	release release-check release-promote _confirm-release log railway-restart railway-redeploy railway-version dist \
 	versions versions-all kdocs coverage coverage-html coverage-xml coverage-log \
 	coverage-open coverage-packages coverage-clean coverage-verify check-site upgrade-site clean-site site \
 	publish-local publish-local-snapshot publish-snapshot publish-maven-central \
@@ -17,8 +17,12 @@ IMAGE_NAME := pambrose/srcref
 # send it to Docker Hub.
 LOCAL_IMAGE := srcref:local
 
-# `make release` publishes only from a clean, up-to-date checkout of this branch whose GitHub CI has passed.
-RELEASE_BRANCH ?= master
+# `make release` publishes only from a clean, up-to-date checkout of this branch whose GitHub CI has passed: develop,
+# where pull requests go, or master for a hotfix (RELEASE_BRANCH=master; see Hotfixes in AGENTS.md).
+RELEASE_BRANCH ?= develop
+# The default branch, which holds the last release and which the docs site deploys from. `make release` fast-forwards it
+# to the release (release-promote), and nothing else moves it but a hotfix/ branch's pull request.
+RELEASED_BRANCH := master
 MAVEN_CENTRAL_URL := https://repo1.maven.org/maven2/com/pambrose/srcref
 # The files "Version Management" in AGENTS.md bumps to the new version; release-check fails if one doesn't mention
 # VERSION. Keep the two lists in step.
@@ -184,9 +188,12 @@ release-check: _require-final-version _check-gpg-env _check-maven-central-env  #
 		|| { printf 'ERROR: not bumped to $(VERSION) (see Version Management in AGENTS.md):\n%s\n' "$$missing" >&2; exit 1; }
 	@docker info >/dev/null 2>&1 \
 		|| { echo "ERROR: Docker isn't running; docker-push needs it" >&2; exit 1; }
-	@git fetch -q origin $(RELEASE_BRANCH) \
+	@git fetch -q origin $(sort $(RELEASE_BRANCH) $(RELEASED_BRANCH)) \
 		&& [ "$$(git rev-parse HEAD)" = "$$(git rev-parse origin/$(RELEASE_BRANCH))" ] \
 		|| { echo "ERROR: HEAD is not origin/$(RELEASE_BRANCH); pull or push first" >&2; exit 1; }
+	@git merge-base --is-ancestor origin/$(RELEASED_BRANCH) HEAD \
+		|| { echo "ERROR: origin/$(RELEASED_BRANCH) has commits HEAD lacks, so it can't fast-forward to the release;" \
+			"merge it into $(RELEASE_BRANCH) first (see Hotfixes in AGENTS.md)" >&2; exit 1; }
 	@tagged=$$(git rev-parse -q --verify "refs/tags/$(VERSION)^{commit}"); \
 	[ -z "$$tagged" ] || [ "$$tagged" = "$$(git rev-parse HEAD)" ] \
 		|| { echo "ERROR: tag $(VERSION) points at another commit" >&2; exit 1; }
@@ -217,8 +224,9 @@ _confirm-release:
 # the tests, and a build of every image platform, and HEAD is still the commit those ran on. Docker Hub goes before
 # Maven Central: its tags can be overwritten, while a Maven Central release can't be removed. A pushed tag also shows
 # on Docker Hub at once, whereas repo1.maven.org can take a while to list a new release, so release-check's Docker Hub
-# check is the one that stops a second run. After a partial release, finish with the remaining targets.
-release:  ## Gate, test, build, then publish VERSION to Docker Hub and Maven Central (asks first)
+# check is the one that stops a second run. Master moves last, since its push deploys the docs site, which tells readers
+# to install VERSION. After a partial release, finish with the remaining targets.
+release:  ## Gate, test, build, publish VERSION, then move master to it (asks first)
 	$(MAKE) release-check
 	$(MAKE) tests
 	$(MAKE) docker-prebuild
@@ -226,14 +234,33 @@ release:  ## Gate, test, build, then publish VERSION to Docker Hub and Maven Cen
 	$(MAKE) docker-push
 	$(MAKE) docker-verify
 	$(MAKE) publish-maven-central
+	$(MAKE) release-promote
 	@prev=$$(git describe --tags --abbrev=0 --exclude '$(VERSION)' 2>/dev/null); \
 	echo; \
-	echo "Published $(VERSION) to Docker Hub and Maven Central (repo1.maven.org can take a while to list it). Next:"; \
+	echo "Published $(VERSION) to Docker Hub and Maven Central (repo1.maven.org can take a while to list it), and"; \
+	echo "$(RELEASED_BRANCH) is the release. Next:"; \
 	echo "  1. Create the GitHub release (tag $(VERSION), title v$(VERSION)) with a summary that ends with"; \
 	echo "     **Full Changelog**: https://github.com/pambrose/srcref/compare/$$prev...$(VERSION)"; \
 	echo "     gh release create $(VERSION) --target $$(git rev-parse HEAD) --title v$(VERSION) --notes-file <notes>"; \
 	echo "  2. make railway-redeploy"; \
-	echo "  3. make railway-version, once the new deployment is up; it should report $(VERSION)"
+	echo "  3. make railway-version, once the new deployment is up; it should report $(VERSION)"; \
+	if [ "$(RELEASE_BRANCH)" = "$(RELEASED_BRANCH)" ]; then \
+		echo "  4. Merge $(RELEASED_BRANCH) into develop, through a branch of develop (see Hotfixes in AGENTS.md)"; \
+	fi
+
+# Fast-forwards RELEASED_BRANCH to HEAD. The push is never forced, so it fails rather than drop a commit the release
+# lacks. Run by hand, to finish a partial release, it also fails unless HEAD is on RELEASE_BRANCH, VERSION is published,
+# and VERSION's tag, if the GitHub release has made it, is HEAD; so it can't move master to work merged since a release.
+release-promote: _require-final-version  ## Fast-forward master to the release (make release runs it last)
+	@git fetch -q --tags origin $(sort $(RELEASE_BRANCH) $(RELEASED_BRANCH)) \
+		&& git merge-base --is-ancestor HEAD origin/$(RELEASE_BRANCH) \
+		|| { echo "ERROR: HEAD is not on origin/$(RELEASE_BRANCH), which releases are cut from" >&2; exit 1; }
+	@tagged=$$(git rev-parse -q --verify "refs/tags/$(VERSION)^{commit}"); \
+	[ -z "$$tagged" ] || [ "$$tagged" = "$$(git rev-parse HEAD)" ] \
+		|| { echo "ERROR: $(VERSION) was released from another commit; check that one out" >&2; exit 1; }
+	@$(MAKE) --no-print-directory docker-verify
+	@git push --quiet origin "HEAD:refs/heads/$(RELEASED_BRANCH)" \
+		&& echo "Fast-forwarded $(RELEASED_BRANCH) to $$(git rev-parse --short HEAD), the $(VERSION) release"
 
 # The Railway targets act on the service this directory is linked to; run `railway link` once first.
 # `make log LOG_LINES=500` fetches more lines.
