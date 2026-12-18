@@ -2,6 +2,32 @@
 
 Full release notes for every published version, newest first. Mirrors https://github.com/pambrose/srcref/releases.
 
+## [v2.5.0](https://github.com/pambrose/srcref/releases/tag/2.5.0) — 2026-12-18
+
+## What's Changed
+
+- Add Prometheus metrics for permalink resolutions, regex searches, GitHub fetches, and the content cache, alongside Ktor's HTTP and the JVM's. An embedded [Prometheus Proxy](https://prometheus-proxy.com/) agent serves them in-process, so srcref opens no `/metrics` route or extra port. The agent stays off until `PROMETHEUS_PROXY` is set; `PROMETHEUS_AGENT_TOKEN`, `PROMETHEUS_PROXY_CERT`, `PROMETHEUS_PROXY_AUTHORITY`, `PROMETHEUS_METRICS_PATH`, and `PROMETHEUS_AGENT_METRICS_PATH` configure the rest ([#92](https://github.com/pambrose/srcref/pull/92), [#100](https://github.com/pambrose/srcref/pull/100))
+- Add `GET /health/agent`, which reports the agent's status (`off`, `connecting`, or `connected to <proxy>`) and always answers 200, so a lost proxy never takes srcref out of a load balancer ([#92](https://github.com/pambrose/srcref/pull/92))
+- Report "File not found" when GitHub answers 404 for the file, and fail on any other HTTP error, instead of running the regex against GitHub's error page as if it were the file ([#100](https://github.com/pambrose/srcref/pull/100))
+- Fix cache eviction, which could throw "Comparison method violates its general contract" and skip a whole eviction cycle when an entry was used while the entries were being sorted ([#100](https://github.com/pambrose/srcref/pull/100))
+- Stop handling a request when its client disconnects, instead of treating the cancellation as an input error ([#100](https://github.com/pambrose/srcref/pull/100))
+- Move the Docker base image to the `eclipse-temurin:25-jre-alpine` digest `69c2a26` ([#90](https://github.com/pambrose/srcref/pull/90)), and pass `--sun-misc-unsafe-memory-access=allow` to the image's `java`, so Netty, which the agent brings, uses `sun.misc.Unsafe` on Java 25 without a warning ([#92](https://github.com/pambrose/srcref/pull/92))
+- Work on a `develop` branch: pull requests go there, and `master` holds the last release. `make release` is cut from `develop` and ends with the new `make release-promote`, which fast-forwards `master`; a Base Branch check fails a pull request into `master` that isn't from a `hotfix/` branch; and the documentation site deploys from `master` alone ([#101](https://github.com/pambrose/srcref/pull/101))
+- Replace the `com.pambrose.kotlinter` and `com.pambrose.testing` convention plugins with their configuration in `build.gradle.kts` ([#99](https://github.com/pambrose/srcref/pull/99))
+- Turn off the Security workflow's CodeQL job until CodeQL supports Kotlin 2.5 ([#96](https://github.com/pambrose/srcref/pull/96))
+- Rename `CLAUDE.md` to `AGENTS.md` ([#97](https://github.com/pambrose/srcref/pull/97))
+- Upgrade Gradle wrapper to 9.9.4 ([#97](https://github.com/pambrose/srcref/pull/97))
+- Bump dependencies: Kotlin 2.5.0, Ktor 3.6.3, common-utils 6.0.0, Logback 1.6.10, Kotest 6.3.0 ([#94](https://github.com/pambrose/srcref/pull/94), [#97](https://github.com/pambrose/srcref/pull/97), [#99](https://github.com/pambrose/srcref/pull/99))
+- Bump build plugins: kotlinter 6.0.0, detekt 2.0.0-alpha.8, Dokka 2.3.1 ([#97](https://github.com/pambrose/srcref/pull/97), [#99](https://github.com/pambrose/srcref/pull/99))
+- Bump website tooling: zensical 0.1.7, zensical-ui 0.0.46, pymdown-extensions 14.0, pyyaml 6.0.5 ([#93](https://github.com/pambrose/srcref/pull/93), [#97](https://github.com/pambrose/srcref/pull/97), [#99](https://github.com/pambrose/srcref/pull/99))
+- Bump GitHub Actions: codeql-action v4.39.6, zizmor-action v0.9.2 ([#91](https://github.com/pambrose/srcref/pull/91), [#98](https://github.com/pambrose/srcref/pull/98))
+
+This release adds metrics and fixes two bugs: a mistyped path no longer searches GitHub's 404 page, and cache eviction no longer fails when the cache is in use. Metrics are opt-in, and without `PROMETHEUS_PROXY` srcref runs as before.
+
+`Api.srcrefUrl()` is unchanged, and the library is still compiled for Java 17. It is now built with Kotlin 2.5.0, and it has two new runtime dependencies, `micrometer-registry-prometheus` 1.18.1 and `prometheus-proxy-ktor` 4.10.0, which brings gRPC and Netty.
+
+**Full Changelog**: https://github.com/pambrose/srcref/compare/2.4.2...2.5.0
+
 ## [v2.4.2](https://github.com/pambrose/srcref/releases/tag/2.4.2) — 2026-11-29
 
 ## What's Changed
