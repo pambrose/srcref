@@ -4,6 +4,8 @@ import com.vanniktech.maven.publish.KotlinJvm
 import com.vanniktech.maven.publish.SourcesJar
 import dev.detekt.gradle.Detekt
 import dev.detekt.gradle.DetektCreateBaselineTask
+import org.gradle.api.tasks.testing.logging.TestExceptionFormat
+import org.gradle.api.tasks.testing.logging.TestLogEvent
 import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -12,8 +14,7 @@ plugins {
   alias(libs.plugins.kotlin)
   alias(libs.plugins.buildconfig)
   alias(libs.plugins.ktor)
-  alias(libs.plugins.pambrose.kotlinter)
-  alias(libs.plugins.pambrose.testing)
+  alias(libs.plugins.kotlinter)
   alias(libs.plugins.dokka)
   alias(libs.plugins.kover)
   alias(libs.plugins.maven.publish)
@@ -60,6 +61,8 @@ dependencies {
 }
 
 configureKotlin()
+configureTesting()
+configureKotlinter()
 configureKtor()
 configureDetekt()
 configureDokka()
@@ -87,17 +90,6 @@ fun Project.configureKotlin() {
     }
   }
 
-  // The code is compiled for jvmTargetVersion, so library users can stay on it, but the Docker image runs it on
-  // jreVersion. Run the tests there, so they cover the Java that production uses. Gradle downloads that JDK
-  // through the foojay resolver in settings.gradle.kts if it isn't installed.
-  tasks.withType<Test>().configureEach {
-    javaLauncher.set(javaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(jreVersion)) })
-    // Jansi loads a native library; without --enable-native-access, Java 22+ warns that a future release will block
-    // the call. Netty (brought by prometheus-proxy's gRPC transport) uses sun.misc.Unsafe for direct buffers on
-    // Java 24+. The Dockerfile's ENTRYPOINT passes the same flags.
-    jvmArgs("--enable-native-access=ALL-UNNAMED", "--sun-misc-unsafe-memory-access=allow")
-  }
-
   // Run the unused-return-value checker over production code only. Kotest's
   // assertion DSL (e.g. shouldBe) returns its receiver, and tests intentionally
   // discard that result, so applying the checker to the test source set would
@@ -106,6 +98,34 @@ fun Project.configureKotlin() {
     compilerOptions {
       freeCompilerArgs.add("-Xreturn-value-checker=check")
     }
+  }
+}
+
+fun Project.configureTesting() {
+  // The code is compiled for jvmTargetVersion, so library users can stay on it, but the Docker image runs it on
+  // jreVersion. Run the tests there, so they cover the Java that production uses. Gradle downloads that JDK
+  // through the foojay resolver in settings.gradle.kts if it isn't installed.
+  tasks.withType<Test>().configureEach {
+    // Kotest runs on the JUnit Platform.
+    useJUnitPlatform()
+
+    javaLauncher.set(javaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(jreVersion)) })
+    // Jansi loads a native library; without --enable-native-access, Java 22+ warns that a future release will block
+    // the call. Netty (brought by prometheus-proxy's gRPC transport) uses sun.misc.Unsafe for direct buffers on
+    // Java 24+. The Dockerfile's ENTRYPOINT passes the same flags.
+    jvmArgs("--enable-native-access=ALL-UNNAMED", "--sun-misc-unsafe-memory-access=allow")
+
+    testLogging {
+      events = setOf(TestLogEvent.PASSED, TestLogEvent.SKIPPED, TestLogEvent.FAILED)
+      exceptionFormat = TestExceptionFormat.FULL
+      showStandardStreams = false
+    }
+  }
+}
+
+fun Project.configureKotlinter() {
+  kotlinter {
+    reporters = arrayOf("checkstyle", "plain")
   }
 }
 

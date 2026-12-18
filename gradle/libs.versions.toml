@@ -9,8 +9,8 @@ jre = "25"
 kotlin = "2.5.0"
 buildconfig = "6.1.2"
 detekt = "2.0.0-alpha.8"
-gradle-plugins = "1.1.10"
 dokka = "2.3.1"
+kotlinter = "6.0.0"
 kover = "0.9.11"
 maven-publish = "0.37.0"
 versions = "0.67.0"
@@ -18,11 +18,11 @@ versions = "0.67.0"
 # Libraries
 coroutines = "1.11.0"
 dropwizard = "4.2.40"
-kotest = "6.2.7"
-ktor = "3.6.2"
-logback = "1.6.8"
+kotest = "6.3.0"
+ktor = "3.6.3"
+logback = "1.6.10"
 logging = "8.0.7"
-micrometer = "1.18.0"
+micrometer = "1.18.1"
 prometheus-proxy = "4.10.0"
 text = "1.15.0"
 utils = "6.0.0"
@@ -85,7 +85,6 @@ detekt = { id = "dev.detekt", version.ref = "detekt" }
 kotlin = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }
 ktor = { id = "io.ktor.plugin", version.ref = "ktor" }
 dokka = { id = "org.jetbrains.dokka", version.ref = "dokka" }
+kotlinter = { id = "org.jmailen.kotlinter", version.ref = "kotlinter" }
 kover = { id = "org.jetbrains.kotlinx.kover", version.ref = "kover" }
 maven-publish = { id = "com.vanniktech.maven.publish", version.ref = "maven-publish" }
-pambrose-kotlinter = { id = "com.pambrose.kotlinter", version.ref = "gradle-plugins" }
-pambrose-testing = { id = "com.pambrose.testing", version.ref = "gradle-plugins" }
