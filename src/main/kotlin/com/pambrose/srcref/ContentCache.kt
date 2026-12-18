@@ -29,6 +29,7 @@ import io.ktor.client.plugins.HttpRequestRetry
 import io.ktor.client.request.get
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
+import io.ktor.http.isSuccess
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.concurrent.atomics.AtomicInt
 import kotlin.concurrent.atomics.plusAssign
@@ -37,6 +38,8 @@ import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource.Monotonic
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.isActive
 
 /**
  * In-memory LRU cache for GitHub raw file content, keyed by raw URL.
@@ -80,8 +83,14 @@ internal class ContentCache(
 
   internal val totalContentBytes: Long get() = contentMap.values.sumOf { it.contentLength.toLong() }
 
+  // Reads each entry's lastReferenced once, for sorting. It is recomputed on every read and moves when a request calls
+  // markReferenced(), so a sort that read it per comparison could see inconsistent orderings and make TimSort throw
+  // "Comparison method violates its general contract".
+  private fun entriesWithLastReferenced(): List<Pair<Map.Entry<String, CacheContent>, Duration>> =
+    contentMap.entries.map { it to it.value.lastReferenced }
+
   fun sortedByLastReferenced(): List<Map.Entry<String, CacheContent>> =
-    contentMap.entries.sortedBy { it.value.lastReferenced }
+    entriesWithLastReferenced().sortedBy { it.second }.map { it.first }
 
   fun remove(url: String) = contentMap.remove(url)
 
@@ -90,8 +99,9 @@ internal class ContentCache(
     if (overflow <= 0) return 0
     logger.info { "Cache size: $size exceeds max: $maxCacheSize" }
     var evicted = 0
-    contentMap.entries.sortedByDescending { it.value.lastReferenced }.take(overflow)
-      .forEach { (k, _) ->
+    entriesWithLastReferenced().sortedByDescending { it.second }.take(overflow)
+      .forEach { (entry, _) ->
+        val k = entry.key
         logger.info { "Removing $k from cache" }
         if (remove(k) != null) evicted++
       }
@@ -150,8 +160,9 @@ internal class ContentCache(
     /**
      * Fetches the file content at [url], using cached content with ETag validation when available.
      *
-     * Returns the file as a list of lines. Throws [IllegalArgumentException] if the content type
-     * is binary or the content length exceeds the configured maximum.
+     * Returns the file as a list of lines. Throws [IllegalArgumentException] if the file is not found, the content
+     * type is binary, or the content length exceeds the configured maximum, and [IllegalStateException] for any other
+     * HTTP error status.
      */
     internal suspend fun fetchContent(url: String): List<String> {
       val cacheItem = contentCache[url]
@@ -165,6 +176,15 @@ internal class ContentCache(
               headers.append(HttpHeaders.IfNoneMatch, cacheItem.etag)
             }
           }
+
+        // Without this, an error page (e.g., GitHub's "404: Not Found") would be searched as if it were the file
+        val status = response.status
+        if (!status.isSuccess() && status != HttpStatusCode.NotModified) {
+          val path = url.removePrefix(RAW_PREFIX)
+          outcome = if (status == HttpStatusCode.NotFound) FetchOutcome.NOT_FOUND else FetchOutcome.ERROR
+          require(status != HttpStatusCode.NotFound) { "File not found: $path" }
+          error("Fetching $path failed: HTTP $status")
+        }
 
         response.headers[HttpHeaders.ContentType]?.also { contentType ->
           if (contentType.isInvalidContentType()) {
@@ -216,7 +236,8 @@ internal class ContentCache(
           }
         }
       } finally {
-        SrcrefMetrics.current.recordFetch(outcome, start.elapsedNow())
+        // A fetch cancelled because the client disconnected has no outcome to record
+        if (currentCoroutineContext().isActive) SrcrefMetrics.current.recordFetch(outcome, start.elapsedNow())
       }
     }
   }

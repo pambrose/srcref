@@ -22,6 +22,10 @@ import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
 import kotlin.concurrent.thread
+import kotlin.random.Random
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.nanoseconds
+import kotlin.time.TimeMark
 
 class ContentCacheTest :
   StringSpec(
@@ -123,6 +127,26 @@ class ContentCacheTest :
         content.hits shouldBe 1
         // After markReferenced, lastReferenced should be much smaller (more recent)
         (content.lastReferenced < elapsedBeforeUpdate) shouldBe true
+      }
+
+      "sorting by lastReferenced reads each entry once, so a key that moves mid-sort can't break the sort" {
+        // lastReferenced is recomputed on every read, and markReferenced() can move it during a sort. This TimeMark
+        // exaggerates that: each read returns a different value. A sort that reads the key per comparison then sees
+        // inconsistent orderings, and TimSort throws "Comparison method violates its general contract". It notices only
+        // about one such sort in eight, so the test sorts 100 times.
+        val unstableMark =
+          object : TimeMark {
+            override fun elapsedNow(): Duration = Random.nextLong(1_000_000).nanoseconds
+          }
+        val cache = ContentCache(maxCacheSize = 10)
+        repeat(50) {
+          repeat(1_000) { i ->
+            cache["url$i"] = CacheContent(emptyList(), "e$i", 1, referenced = unstableMark)
+          }
+          cache.sortedByLastReferenced().size shouldBe 1_000
+          cache.evictOverflow() shouldBe 990
+          cache.size shouldBe 10
+        }
       }
     },
   )
