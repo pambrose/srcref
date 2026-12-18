@@ -39,7 +39,8 @@ Run a single named test (Kotest string spec name):
 ```
 
 Makefile shortcuts: `make build`, `make tests`, `make ci` (run the CI workflows' build steps locally; see
-Continuous Integration), `make run`, `make uber`, `make release` and `make release-check` (see Releasing),
+Continuous Integration), `make run`, `make uber`, `make release`, `make release-check`, and `make release-promote` (see
+Releasing),
 `make log` (last `LOG_LINES`, default 200, of the Railway deployment log), `make railway-restart`,
 `make railway-redeploy` (redeploys the latest image), `make railway-version` (the version the running app reports
 at `/version` on the service's Railway domain, plus the active deployment and image digest; all four Railway targets
@@ -122,6 +123,8 @@ Tests in `src/test/kotlin/` use Kotest `StringSpec` with JUnit5 runner:
   `/srcref_metrics` and `/srcref_agent_metrics` and verifying `/health/agent`
 - **SrcrefMetricsTest.kt** — Unit tests for custom srcref metrics, cache evictions, and agent helpers
 - **BugFixTests.kt** — Regression tests: ETag edge cases, daemon thread, robots.txt, occurrence validation
+- **BranchWorkflowTest.kt** — Pins the branch model (see Branches): the workflows' branches, Dependabot's target, the
+  Base Branch check, and the release's fast-forward of `master`
 - **EndpointsTest.kt**, **CommonTest.kt**, **MainTest.kt** — Unit tests for utilities
 
 Coverage is reported to Codecov via Kover. Codecov behavior is configured in `codecov.yml`:
@@ -149,6 +152,22 @@ tests assert.
 - `.gitattributes` normalizes line endings on commit (`* text=auto`), pins `gradlew` to LF (CRLF breaks it on
   Linux, including CI) and `*.bat` to CRLF, and marks `website/uv.lock` generated / `website/srcref/docs/**`
   as documentation for GitHub language stats.
+
+## Branches
+
+Pull requests go to `develop`, never `master`: open them with `gh pr create --base develop`, since GitHub offers
+`master`, the default branch, as the base. Branch from, plan against, and rebase onto `origin/develop`, and squash-merge
+into it. `master` holds the last release: GitHub shows visitors its README, the docs site deploys from it, and the
+weekly image scan reads it. Only `make release` moves it, fast-forwarding it to the release commit on `develop` (`make
+release-promote`, never forced), so never squash, merge, or rebase `develop` into it, which would leave the two
+histories apart. The `Base Branch` workflow fails a pull request into `master` from any branch but a `hotfix/` one, and
+`master`'s branch protection requires it. Both branches' protection requires the `test` check, strictly, so a pull
+request goes behind when its base moves.
+
+Dependabot's version updates go to `develop` (`target-branch`), but its security updates always open against `master`,
+whatever the config says: retarget each with `gh pr edit <number> --base develop`. A fix the last release can't wait for
+goes to `master` from a `hotfix/` branch (see Hotfixes). `BranchWorkflowTest` pins the workflows' branches, Dependabot's
+target, the Base Branch check, and the release's fast-forward.
 
 ## Version Management
 
@@ -218,11 +237,12 @@ missing or empty. The error names the missing keychain entry, not its value.
 
 ## Releasing
 
-Bump the version and update the files listed under Version Management, merge to `master`, and let CI finish. Then
-`make release`, run from a clean, up-to-date `master` checkout, first runs `make release-check`, which publishes
+Bump the version and update the files listed under Version Management, merge to `develop`, and let CI finish. Then
+`make release`, run from a clean, up-to-date `develop` checkout, first runs `make release-check`, which publishes
 nothing and fails unless:
 
-- the working tree is clean, on `master` (`RELEASE_BRANCH`), and matches `origin/master`;
+- the working tree is clean, on `develop` (`RELEASE_BRANCH`), and matches `origin/develop`;
+- `origin/master` is an ancestor of HEAD, so `master` can fast-forward to the release;
 - every GitHub check run for HEAD has passed;
 - `CHANGELOG.md` has a `[VERSION]` section, `RELEASE_NOTES.md` a `[vVERSION]` one, and every file in
   `RELEASE_VERSION_FILES` mentions the version;
@@ -232,16 +252,42 @@ nothing and fails unless:
   (`_check-gpg-env`, `_check-maven-central-env`), and Docker is running.
 
 It then runs `make tests` and `make docker-prebuild` (every image platform, built but not pushed), and asks once,
-refusing if HEAD moved or the working tree changed during those steps. After a `y` it runs `make docker-push`,
-`make docker-verify` (both platforms present, `:latest` matches `:VERSION`), and `make publish-maven-central`. Docker
-Hub goes first because its tags can be overwritten while a Maven Central release can't be removed, and because a
-pushed tag shows on Docker Hub at once (repo1.maven.org can take a while to list a release), so the Docker Hub check
-is what stops an accidental second run. It ends by printing the manual steps: the GitHub release, then
-`make railway-redeploy`, which runs `railway redeploy --from-source` (a plain `railway redeploy` reruns the image
-already deployed), then `make railway-version` once the new deployment is up, to confirm it reports the new version.
+refusing if HEAD moved or the working tree changed during those steps. After a `y` it runs `make docker-push`, `make
+docker-verify` (both platforms present, `:latest` matches `:VERSION`), `make publish-maven-central`, and `make
+release-promote`, which fast-forwards `master` to the release, and so deploys the docs site. Docker Hub goes first
+because its tags can be overwritten while a Maven Central release can't be removed, and because a pushed tag shows on
+Docker Hub at once (repo1.maven.org can take a while to list a release), so the Docker Hub check is what stops an
+accidental second run. `master` moves last, since the docs site tells readers to install the version. It ends by
+printing the manual steps: the GitHub release, then `make railway-redeploy`, which runs `railway redeploy --from-source`
+(a plain `railway redeploy` reruns the image already deployed), then `make railway-version` once the new deployment is
+up, to confirm it reports the new version.
 
 Run `make release-check` on its own to see what's still missing. If a release stops partway, finish it with the
-remaining targets, since `release-check` refuses a version that is already on Docker Hub.
+remaining targets, `release-promote` last, since `release-check` refuses a version that is already on Docker Hub.
+
+### Hotfixes
+
+A fix the last release can't wait for goes to `master`, since `develop` holds work that isn't released:
+
+1. Branch from `master` (`git switch --no-track -c hotfix/<name> origin/master`) and open the pull request with
+   `gh pr create --base master`. A docs fix is live once it merges, since the docs site deploys from `master`.
+2. For a patch release, make the version bump on the hotfix branch too, and once it's merged, run
+   `make release RELEASE_BRANCH=master` from an up-to-date `master` checkout. `make release-promote` then has nothing to
+   push.
+3. Merge `master` into `develop`, through a branch of `develop`:
+
+   ```bash
+   git fetch origin
+   git switch --no-track -c merge-master-into-develop origin/develop
+   git merge --no-ff origin/master
+   git push -u origin merge-master-into-develop
+   gh pr create --base develop
+   ```
+
+   Once its checks pass, merge it with a merge commit, never a squash: `gh pr merge <number> --merge`. `develop` then
+   holds everything `master` does, so the next release can fast-forward `master` again; `make release-check` fails one
+   that couldn't. Don't open that pull request from `master` itself: it's behind `develop`, so it can't merge, and
+   updating its branch would merge `develop` into `master`.
 
 ## License
 
@@ -275,38 +321,44 @@ the tag; the Alpine packages therefore follow the build date rather than the dig
 
 ## Continuous Integration
 
-Five GitHub Actions workflows in `.github/workflows/`:
+Six GitHub Actions workflows in `.github/workflows/`:
 
-| Workflow                            | Triggers                                                               | What it does                                                                |
-|-------------------------------------|------------------------------------------------------------------------|-----------------------------------------------------------------------------|
-| `tests.yml` (Tests)                 | Push to `master`/`main`, any pull request, `workflow_dispatch`         | Runs `./gradlew check koverXmlReport`, uploads coverage to Codecov          |
-| `docs.yml` (Documentation)          | Push to `master`/`main`, `workflow_dispatch`                           | Builds Dokka KDoc + the Zensical site, deploys both to GitHub Pages         |
-| `zizmor.yml` (zizmor)               | Push to `master`/`main`, any pull request, `workflow_dispatch`         | Audits workflows and `dependabot.yml` with zizmor, uploads to code scanning |
-| `security.yml` (Security)           | Push to `master`/`main`, any pull request, weekly, `workflow_dispatch` | Trivy scans the Docker image; CodeQL (off for now) analyzes the Kotlin code |
-| `cache-cleanup.yml` (Cache Cleanup) | Weekly, after Security; `workflow_dispatch`                            | Deletes old Trivy database caches on `master` and closed PRs' caches        |
+| Workflow                            | Triggers                                                                  | What it does                                                                        |
+|-------------------------------------|---------------------------------------------------------------------------|-------------------------------------------------------------------------------------|
+| `tests.yml` (Tests)                 | Push to `develop`/`master`, any pull request, `workflow_dispatch`         | Runs `./gradlew check koverXmlReport`, uploads coverage to Codecov                  |
+| `docs.yml` (Documentation)          | Push to `develop`/`master`, `workflow_dispatch`                           | Builds Dokka KDoc + the Zensical site; on `master`, deploys both to GitHub Pages    |
+| `base-branch.yml` (Base Branch)     | Pull request into `develop`/`master`                                      | Fails a PR into `master` that isn't from a `hotfix/` branch (see Branches)          |
+| `zizmor.yml` (zizmor)               | Push to `develop`/`master`, any pull request, `workflow_dispatch`         | Audits workflows and `dependabot.yml` with zizmor, uploads to code scanning         |
+| `security.yml` (Security)           | Push to `develop`/`master`, any pull request, weekly, `workflow_dispatch` | Trivy scans the Docker image; CodeQL (off for now) analyzes the Kotlin code         |
+| `cache-cleanup.yml` (Cache Cleanup) | Weekly, after Security; `workflow_dispatch`                               | Deletes `develop`'s and `master`'s old Trivy database caches and closed PRs' caches |
 
 All run on `ubuntu-latest`. Tests, Documentation, and Security use Temurin JDK 17 and `gradle/actions/setup-gradle`; the
 test task itself runs on the JDK 25 toolchain, which Gradle downloads through foojay (see Dependencies). `docs.yml`
-copies `build/dokka/html` into `website/srcref/site/api-docs` so the KDoc is published under `/api-docs/`.
-The site's theme override, `website/srcref/overrides/main.html` (set as `custom_dir` in `zensical.toml`), extends
-`base.html` to add the Context7 chat widget (`data-library="/pambrose/srcref"`) to every page.
+copies `build/dokka/html` into `website/srcref/site/api-docs` so the KDoc is published under `/api-docs/`. Its `build`
+job runs on both branches, and its `deploy` job on `master` alone, so the live site describes the last release. Every
+`setup-gradle` step saves Gradle's cache on `develop` and `master` pushes and only reads it on PRs; left to its default
+it would save on `master` alone, and PRs to `develop` would restore a cache as old as the last release. The site's theme
+override, `website/srcref/overrides/main.html` (set as `custom_dir` in `zensical.toml`), extends `base.html` to add the
+Context7 chat widget (`data-library="/pambrose/srcref"`) to every page.
 
 The Security workflow's `image-scan` job builds the fat JAR and the image (`srcref:scan`), then runs
 `aquasecurity/trivy-action` on it, failing on a HIGH or CRITICAL vulnerability that has a fix, in either the Temurin
 base layer or a library in the fat JAR. It runs weekly as well as on changes, since a newly published CVE can affect
-code that hasn't changed. On non-PR runs it also uploads the HIGH and CRITICAL findings, unfixed ones included, as
-SARIF to code scanning; PRs only print the table, since fork and Dependabot PRs lack the token to upload. The `codeql`
-job compiles with Gradle's caches and daemon off and the Kotlin compiler in-process, so CodeQL sees every source file;
-it is skipped on fork and Dependabot PRs. The `codeql` job is currently turned off (`if: false && …`) because CodeQL
-2.27.6 supports only Kotlin below 2.4.30 and fails the compile on Kotlin 2.5. Turn it back on, by removing the
-`false &&`, once a codeql-action bump brings a CodeQL bundle that supports Kotlin 2.5. Because `make release-check` requires every check run on HEAD to pass, a
-failing scan, including one from the weekly run on an unchanged `master`, blocks a release until it is fixed.
-`make docker-scan` is the local check: it builds the same image as `srcref:local` and scans it with Docker Scout rather
-than Trivy, so the two can report different results.
-trivy-action caches about 1 GB of vulnerability database under a new `cache-trivy-YYYY-MM-DD` key each day it scans,
-and a PR that scans saves its own copy under its PR ref, where only that PR can read it. Each Monday, after the
-Security run, `cache-cleanup.yml` deletes every Trivy database on `master` but the newest, and every cache (Trivy and
-Gradle) of a closed PR, so they don't push `master`'s Gradle caches out of GitHub's 10 GB limit.
+code that hasn't changed; a schedule runs on the default branch, so that one scans `master`. On non-PR runs it also
+uploads the HIGH and CRITICAL findings, unfixed ones included, as SARIF to code scanning; PRs only print the table,
+since fork and Dependabot PRs lack the token to upload. The `codeql` job compiles with Gradle's caches and daemon off
+and the Kotlin compiler in-process, so CodeQL sees every source file; it is skipped on fork and Dependabot PRs. The
+`codeql` job is currently turned off (`if: false && …`) because CodeQL 2.27.6 supports only Kotlin below 2.4.30 and
+fails the compile on Kotlin 2.5. Turn it back on, by removing the `false &&`, once a codeql-action bump brings a CodeQL
+bundle that supports Kotlin 2.5. Because `make release-check` requires every check run on HEAD to pass, a failing scan
+blocks a release until it is fixed. The weekly run doesn't scan `develop`, so if its last push is more than a few days
+old, scan it again before a release: `gh workflow run security.yml --ref develop`. `make docker-scan` is the local
+check: it builds the same image as `srcref:local` and scans it with Docker Scout rather than Trivy, so the two can
+report different results. trivy-action caches about 1 GB of vulnerability database under a new `cache-trivy-YYYY-MM-DD`
+key each day it scans, and a PR that scans saves its own copy under its PR ref, where only that PR can read it. Each
+Monday, after the Security run, `cache-cleanup.yml` deletes every Trivy database but the newest on each of `develop` and
+`master`, and every cache (Trivy and Gradle) of a closed PR, so they don't push the branches' Gradle caches out of
+GitHub's 10 GB limit.
 
 `make ci` runs the build steps of the Tests, Documentation, and zizmor workflows locally, one after another, on the
 working tree (uncommitted changes included): `./gradlew --rerun-tasks check koverXmlReport`, the Dokka + Zensical site
@@ -328,19 +380,22 @@ Workflow conventions that keep zizmor clean:
 
 Notes:
 
-- Pushing a feature branch runs nothing on its own; Tests, zizmor, and Security run on the branch only once it has an
-  open PR.
-- No workflow has path filters, so every merge to `master` redeploys the docs site.
-- Manually dispatching Documentation from a non-default branch will likely fail at the deploy step, since the
-  `github-pages` environment normally only accepts deploys from the default branch.
+- Pushing a feature branch runs nothing on its own; Tests, zizmor, Security, and Base Branch run on the branch only once
+  it has an open PR.
+- No workflow has path filters, so every push to `master`, a release's or a hotfix's, redeploys the docs site.
+- A release commit is built twice: on `develop`, and again when `master` reaches it.
+- Manually dispatching Documentation from any branch but `master` builds the site without deploying it. The
+  `github-pages` environment accepts deploys from `master` only.
 
 ### Dependabot
 
 `.github/dependabot.yml` opens weekly update PRs for four ecosystems: `gradle` (the version catalog), `github-actions`,
 `uv` (`website/`), and `docker` (the `Dockerfile` base image). Gradle minor/patch bumps are grouped into one PR, with
 majors opened individually; Actions and uv updates are each grouped into a single PR. Dependabot PRs trigger the Tests,
-zizmor, and Security workflows like any other PR, though Security skips its CodeQL job on them.
+zizmor, Security, and Base Branch workflows like any other PR, though Security skips its CodeQL job on them.
 
+- Every ecosystem targets `develop`. Security updates open against `master` regardless; retarget them (see Branches).
+  Dependabot reads its config from `master`, so a change to it takes effect with the next release.
 - Every ecosystem has a 7-day `cooldown`, so Dependabot only proposes releases at least a week old (zizmor's
   `dependabot-cooldown` audit requires this). Security updates are not delayed by the cooldown.
 - The `gradle-wrapper` dependency is ignored: bump `gradle-wrapper` in `libs.versions.toml` and run
