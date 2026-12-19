@@ -5,7 +5,7 @@
 [![Docs](https://img.shields.io/badge/docs-pambrose.github.io%2Fsrcref-blue)](https://pambrose.github.io/srcref/)
 [![Tests](https://img.shields.io/github/actions/workflow/status/pambrose/srcref/tests.yml?branch=master&label=tests)](https://github.com/pambrose/srcref/actions/workflows/tests.yml)
 [![codecov](https://codecov.io/gh/pambrose/srcref/branch/master/graph/badge.svg)](https://codecov.io/gh/pambrose/srcref)
-[![Kotlin version](https://img.shields.io/badge/kotlin-2.4.21-red?logo=kotlin)](http://kotlinlang.org)
+[![Kotlin version](https://img.shields.io/badge/kotlin-2.5.0-red?logo=kotlin)](http://kotlinlang.org)
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](https://www.apache.org/licenses/LICENSE-2.0)
 
 ## Overview
@@ -109,7 +109,7 @@ The library's only dependency is the Kotlin standard library. It doesn't include
 
 ```kotlin
 dependencies {
-   implementation("com.pambrose:srcref:2.4.2")
+   implementation("com.pambrose:srcref:2.5.0")
 }
 ```
 
@@ -120,7 +120,7 @@ dependencies {
 
 ```groovy
 dependencies {
-   implementation 'com.pambrose:srcref:2.4.2'
+   implementation 'com.pambrose:srcref:2.5.0'
 }
 ```
 
@@ -134,7 +134,7 @@ dependencies {
 <dependency>
    <groupId>com.pambrose</groupId>
    <artifactId>srcref</artifactId>
-   <version>2.4.2</version>
+   <version>2.5.0</version>
 </dependency>
 ```
 

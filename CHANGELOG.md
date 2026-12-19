@@ -2,6 +2,31 @@
 
 All notable changes to this project. Format is loosely based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [2.5.0](https://github.com/pambrose/srcref/releases/tag/2.5.0) — 2026-12-18
+
+- Split the library from the server. `com.pambrose:srcref` on Maven Central is now only `Api.srcrefUrl()` and the code it needs, and its one dependency is the Kotlin standard library: 2 jars (1.9 MB), where 2.4.2 brought in 68 (19.9 MB). The server still ships as the Docker image and the fat JAR, but is no longer published to Maven Central ([#103](https://github.com/pambrose/srcref/pull/103))
+- Move the source files: the library's are in `srcref-core/` and the server's in `srcref-server/`. srcref URLs and GitHub links to this repository's `src/...` files on `master` no longer work; links to a tag or a commit still do ([#103](https://github.com/pambrose/srcref/pull/103))
+- Build the fat JAR, `srcref-all.jar`, in `srcref-server/build/libs/` instead of `build/libs/` ([#103](https://github.com/pambrose/srcref/pull/103))
+- Limit the documentation site's API reference to the library ([#103](https://github.com/pambrose/srcref/pull/103))
+- Add Prometheus metrics for permalink resolutions, regex searches, GitHub fetches, and the content cache, alongside Ktor's HTTP and the JVM's. An embedded [Prometheus Proxy](https://prometheus-proxy.com/) agent serves them in-process, so srcref opens no `/metrics` route or extra port. The agent stays off until `PROMETHEUS_PROXY` is set; `PROMETHEUS_AGENT_TOKEN`, `PROMETHEUS_PROXY_CERT`, `PROMETHEUS_PROXY_AUTHORITY`, `PROMETHEUS_METRICS_PATH`, and `PROMETHEUS_AGENT_METRICS_PATH` configure the rest ([#92](https://github.com/pambrose/srcref/pull/92), [#100](https://github.com/pambrose/srcref/pull/100))
+- Add `GET /health/agent`, which reports the agent's status (`off`, `connecting`, or `connected to <proxy>`) and always answers 200, so a lost proxy never takes srcref out of a load balancer ([#92](https://github.com/pambrose/srcref/pull/92))
+- Report "File not found" when GitHub answers 404 for the file, and fail on any other HTTP error, instead of running the regex against GitHub's error page as if it were the file ([#100](https://github.com/pambrose/srcref/pull/100))
+- Fix cache eviction, which could throw "Comparison method violates its general contract" and skip a whole eviction cycle when an entry was used while the entries were being sorted ([#100](https://github.com/pambrose/srcref/pull/100))
+- Stop handling a request when its client disconnects, instead of treating the cancellation as an input error ([#100](https://github.com/pambrose/srcref/pull/100))
+- Move the Docker base image to the `eclipse-temurin:25-jre-alpine` digest `69c2a26` ([#90](https://github.com/pambrose/srcref/pull/90)), and pass `--sun-misc-unsafe-memory-access=allow` to the image's `java`, so Netty, which the agent brings, uses `sun.misc.Unsafe` on Java 25 without a warning ([#92](https://github.com/pambrose/srcref/pull/92))
+- Work on a `develop` branch: pull requests go there, and `master` holds the last release. `make release` is cut from `develop` and ends with the new `make release-promote`, which fast-forwards `master`; a Base Branch check fails a pull request into `master` that isn't from a `hotfix/` branch; and the documentation site deploys from `master` alone ([#101](https://github.com/pambrose/srcref/pull/101))
+- Replace the `com.pambrose.kotlinter` and `com.pambrose.testing` convention plugins with their configuration in the Gradle build files ([#99](https://github.com/pambrose/srcref/pull/99))
+- Fix the regex guide's "Match a Comment" example, which matched nothing, and the sample in `README.md` and `llms.txt`, which named a file that doesn't exist ([#103](https://github.com/pambrose/srcref/pull/103))
+- Turn off the Security workflow's CodeQL job until CodeQL supports Kotlin 2.5 ([#96](https://github.com/pambrose/srcref/pull/96))
+- Rename `CLAUDE.md` to `AGENTS.md` ([#97](https://github.com/pambrose/srcref/pull/97))
+- Upgrade Gradle wrapper to 9.9.4 ([#97](https://github.com/pambrose/srcref/pull/97))
+- Bump dependencies: Kotlin 2.5.0, Ktor 3.6.3, common-utils 6.0.0, Logback 1.6.10, Kotest 6.3.0 ([#94](https://github.com/pambrose/srcref/pull/94), [#97](https://github.com/pambrose/srcref/pull/97), [#99](https://github.com/pambrose/srcref/pull/99))
+- Bump build plugins: kotlinter 6.0.0, detekt 2.0.0-alpha.8, Dokka 2.3.1 ([#97](https://github.com/pambrose/srcref/pull/97), [#99](https://github.com/pambrose/srcref/pull/99))
+- Bump website tooling: zensical 0.1.7, zensical-ui 0.0.46, pymdown-extensions 14.0, pyyaml 6.0.5 ([#93](https://github.com/pambrose/srcref/pull/93), [#97](https://github.com/pambrose/srcref/pull/97), [#99](https://github.com/pambrose/srcref/pull/99))
+- Bump GitHub Actions: codeql-action v4.39.6, zizmor-action v0.9.2 ([#91](https://github.com/pambrose/srcref/pull/91), [#98](https://github.com/pambrose/srcref/pull/98))
+
+**Full Changelog**: https://github.com/pambrose/srcref/compare/2.4.2...2.5.0
+
 ## [2.4.2](https://github.com/pambrose/srcref/releases/tag/2.4.2) — 2026-11-29
 
 - Run `apk upgrade` on the Docker base image, so Alpine's security fixes reach the image before Temurin rebuilds the tag: as of this release that takes zlib 1.4-r0 (a CRITICAL fix), openssl 3.5.9-r1, libfontenc 1.1.10-r0 (whose HIGH CVE had started failing the Trivy scan), libexpat 2.11.0-r0, and libffi 3.8.2-r0 ([#85](https://github.com/pambrose/srcref/pull/85))

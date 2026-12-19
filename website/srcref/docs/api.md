@@ -14,7 +14,7 @@ standard library. The server isn't part of it: to run your own, see [Deployment]
 
     ```kotlin
     dependencies {
-        implementation("com.pambrose:srcref:2.4.2")
+        implementation("com.pambrose:srcref:2.5.0")
     }
     ```
 
@@ -22,7 +22,7 @@ standard library. The server isn't part of it: to run your own, see [Deployment]
 
     ```groovy
     dependencies {
-        implementation 'com.pambrose:srcref:2.4.2'
+        implementation 'com.pambrose:srcref:2.5.0'
     }
     ```
 
@@ -32,7 +32,7 @@ standard library. The server isn't part of it: to run your own, see [Deployment]
     <dependency>
         <groupId>com.pambrose</groupId>
         <artifactId>srcref</artifactId>
-        <version>2.4.2</version>
+        <version>2.5.0</version>
     </dependency>
     ```
 
