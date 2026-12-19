@@ -216,8 +216,8 @@ The build is reproducible: pass `-PreleaseDate=MM/dd/yyyy` and `-PbuildTime=<epo
 embedded in `BuildConfig`. Without overrides they default to "now".
 
 `llms.txt` exists in two identical copies with no build step or script to sync them: the repo-root copy, and
-`srcref-server/src/main/resources/public/llms.txt`, which Ktor serves at https://www.srcref.com/llms.txt via `staticResources`.
-Edit both together. Neither mentions the version, so a version bump alone does not touch them.
+`srcref-server/src/main/resources/public/llms.txt`, which Ktor serves at <https://www.srcref.com/llms.txt> via
+`staticResources`. Edit both together. Neither mentions the version, so a version bump alone does not touch them.
 
 ## Dependencies
 
