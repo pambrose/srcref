@@ -4,6 +4,10 @@ All notable changes to this project. Format is loosely based on [Keep a Changelo
 
 ## [2.5.0](https://github.com/pambrose/srcref/releases/tag/2.5.0) — 2026-12-18
 
+- Split the library from the server. `com.pambrose:srcref` on Maven Central is now only `Api.srcrefUrl()` and the code it needs, and its one dependency is the Kotlin standard library: 2 jars (1.9 MB), where 2.4.2 brought in 68 (19.9 MB). The server still ships as the Docker image and the fat JAR, but is no longer published to Maven Central ([#103](https://github.com/pambrose/srcref/pull/103))
+- Move the source files: the library's are in `srcref-core/` and the server's in `srcref-server/`. srcref URLs and GitHub links to this repository's `src/...` files on `master` no longer work; links to a tag or a commit still do ([#103](https://github.com/pambrose/srcref/pull/103))
+- Build the fat JAR, `srcref-all.jar`, in `srcref-server/build/libs/` instead of `build/libs/` ([#103](https://github.com/pambrose/srcref/pull/103))
+- Limit the documentation site's API reference to the library ([#103](https://github.com/pambrose/srcref/pull/103))
 - Add Prometheus metrics for permalink resolutions, regex searches, GitHub fetches, and the content cache, alongside Ktor's HTTP and the JVM's. An embedded [Prometheus Proxy](https://prometheus-proxy.com/) agent serves them in-process, so srcref opens no `/metrics` route or extra port. The agent stays off until `PROMETHEUS_PROXY` is set; `PROMETHEUS_AGENT_TOKEN`, `PROMETHEUS_PROXY_CERT`, `PROMETHEUS_PROXY_AUTHORITY`, `PROMETHEUS_METRICS_PATH`, and `PROMETHEUS_AGENT_METRICS_PATH` configure the rest ([#92](https://github.com/pambrose/srcref/pull/92), [#100](https://github.com/pambrose/srcref/pull/100))
 - Add `GET /health/agent`, which reports the agent's status (`off`, `connecting`, or `connected to <proxy>`) and always answers 200, so a lost proxy never takes srcref out of a load balancer ([#92](https://github.com/pambrose/srcref/pull/92))
 - Report "File not found" when GitHub answers 404 for the file, and fail on any other HTTP error, instead of running the regex against GitHub's error page as if it were the file ([#100](https://github.com/pambrose/srcref/pull/100))
@@ -11,7 +15,8 @@ All notable changes to this project. Format is loosely based on [Keep a Changelo
 - Stop handling a request when its client disconnects, instead of treating the cancellation as an input error ([#100](https://github.com/pambrose/srcref/pull/100))
 - Move the Docker base image to the `eclipse-temurin:25-jre-alpine` digest `69c2a26` ([#90](https://github.com/pambrose/srcref/pull/90)), and pass `--sun-misc-unsafe-memory-access=allow` to the image's `java`, so Netty, which the agent brings, uses `sun.misc.Unsafe` on Java 25 without a warning ([#92](https://github.com/pambrose/srcref/pull/92))
 - Work on a `develop` branch: pull requests go there, and `master` holds the last release. `make release` is cut from `develop` and ends with the new `make release-promote`, which fast-forwards `master`; a Base Branch check fails a pull request into `master` that isn't from a `hotfix/` branch; and the documentation site deploys from `master` alone ([#101](https://github.com/pambrose/srcref/pull/101))
-- Replace the `com.pambrose.kotlinter` and `com.pambrose.testing` convention plugins with their configuration in `build.gradle.kts` ([#99](https://github.com/pambrose/srcref/pull/99))
+- Replace the `com.pambrose.kotlinter` and `com.pambrose.testing` convention plugins with their configuration in the Gradle build files ([#99](https://github.com/pambrose/srcref/pull/99))
+- Fix the regex guide's "Match a Comment" example, which matched nothing, and the sample in `README.md` and `llms.txt`, which named a file that doesn't exist ([#103](https://github.com/pambrose/srcref/pull/103))
 - Turn off the Security workflow's CodeQL job until CodeQL supports Kotlin 2.5 ([#96](https://github.com/pambrose/srcref/pull/96))
 - Rename `CLAUDE.md` to `AGENTS.md` ([#97](https://github.com/pambrose/srcref/pull/97))
 - Upgrade Gradle wrapper to 9.9.4 ([#97](https://github.com/pambrose/srcref/pull/97))
