@@ -17,3 +17,6 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "srcref"
+
+// The library, published as com.pambrose:srcref, and the server, which isn't published
+include("srcref-core", "srcref-server")

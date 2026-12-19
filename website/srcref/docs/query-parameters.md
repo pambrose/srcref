@@ -58,13 +58,13 @@ Each line of the file is tested individually against the pattern.
 **Simple literal match:**
 
 ```kotlin
---8<-- "src/test/kotlin/website/RegexExamples.kt:literal-string"
+--8<-- "srcref-server/src/test/kotlin/website/RegexExamples.kt:literal-string"
 ```
 
 **Escaped metacharacters:**
 
 ```kotlin
---8<-- "src/test/kotlin/website/RegexExamples.kt:escape-parens"
+--8<-- "srcref-server/src/test/kotlin/website/RegexExamples.kt:escape-parens"
 ```
 
 !!! warning "URL Encoding"
@@ -89,7 +89,7 @@ When a regex matches multiple lines, the occurrence parameter selects
 **which match** to use. The value is **1-based** (first match = 1).
 
 ```kotlin
---8<-- "src/test/kotlin/website/ApiExamples.kt:occurrence"
+--8<-- "srcref-server/src/test/kotlin/website/ApiExamples.kt:occurrence"
 ```
 
 !!! note
@@ -105,7 +105,7 @@ Offsets shift the highlighted line **relative to the match**:
 - **Zero (default)**: highlights the matched line itself
 
 ```kotlin
---8<-- "src/test/kotlin/website/ApiExamples.kt:offset"
+--8<-- "srcref-server/src/test/kotlin/website/ApiExamples.kt:offset"
 ```
 
 In this example:
@@ -127,20 +127,20 @@ Controls whether the file is searched **top-down** or **bottom-up**:
 **Top-down (default)** — finds the first occurrence from the top:
 
 ```kotlin
---8<-- "src/test/kotlin/website/ApiExamples.kt:basic-usage"
+--8<-- "srcref-server/src/test/kotlin/website/ApiExamples.kt:basic-usage"
 ```
 
 **Bottom-up** — finds the first occurrence from the bottom:
 
 ```kotlin
---8<-- "src/test/kotlin/website/ApiExamples.kt:bottom-up"
+--8<-- "srcref-server/src/test/kotlin/website/ApiExamples.kt:bottom-up"
 ```
 
 Bottom-up search is particularly useful for finding closing braces or the
 **last** occurrence of a pattern:
 
 ```kotlin
---8<-- "src/test/kotlin/website/AdvancedExamples.kt:bottom-up-last-brace"
+--8<-- "srcref-server/src/test/kotlin/website/AdvancedExamples.kt:bottom-up-last-brace"
 ```
 
 ### `branch` — Branch Selection
@@ -149,7 +149,7 @@ Defaults to `master` (or the value of the `DEFAULT_BRANCH` environment variable
 on self-hosted instances). Override it to target other branches:
 
 ```kotlin
---8<-- "src/test/kotlin/website/ApiExamples.kt:custom-branch"
+--8<-- "srcref-server/src/test/kotlin/website/ApiExamples.kt:custom-branch"
 ```
 
 ## How Parameters Interact

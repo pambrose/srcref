@@ -17,9 +17,9 @@ at https://www.srcref.com.
 ./gradlew lintKotlin           # Lint only
 ./gradlew formatKotlin         # Auto-format code
 ./gradlew detekt               # Run detekt static analysis (also runs as part of `check`)
-./gradlew detektBaseline       # Regenerate detekt-baseline.xml from current violations
+./gradlew :srcref-server:detektBaseline  # Regenerate detekt-baseline.xml from the server's current violations
 ./gradlew run                  # Run dev server (port 8080)
-./gradlew buildFatJar          # Create fat JAR at build/libs/srcref-all.jar
+./gradlew buildFatJar          # Create fat JAR at srcref-server/build/libs/srcref-all.jar
 ./gradlew koverHtmlReport      # Run tests + generate HTML coverage report at build/reports/kover/html/
 ./gradlew koverXmlReport       # Run tests + generate XML coverage report (for CI tools)
 ./gradlew koverVerify          # Run tests + verify coverage rules
@@ -61,6 +61,25 @@ passes `--output-formatter=plain` for the plugin's full report, which also lists
 
 ## Architecture
 
+The build has two modules, both in the package `com.pambrose.srcref`:
+
+- **`srcref-core/`** — the library, published to Maven Central as `com.pambrose:srcref`: `Api.srcrefUrl()` and the code
+  that builds srcref URLs. Its only dependency is the Kotlin standard library; keep it that way, since anything added
+  reaches everyone who uses the library.
+- **`srcref-server/`** — the server, which uses the library and ships as the Docker image and the fat JAR. It isn't
+  published to Maven Central.
+
+The root project has no code: its `build.gradle.kts` sets the plugins' versions, merges the modules' coverage, and
+reports dependency updates.
+
+Moving or renaming a source file breaks every srcref URL that points at it. This repository's own are in the docs
+examples (`srcref-server/src/test/kotlin/website/`), `README.md`, `llms.txt`, `website/srcref/docs/getting-started.md`,
+and the server's `pages/Edit.kt` and `pages/What.kt`; update them with the file.
+
+The server also uses the library's `QueryParams` and `SrcrefUrls`, which have to be public for that.
+`@InternalSrcrefApi` marks them as not part of the API: using one without opting in is a compile error. The server's
+build opts in.
+
 **Entry point**: `Main.kt` — `object Main` with `@JvmStatic fun main()`. Starts a Ktor CIO embedded server, installs
 metrics and the embedded Prometheus Proxy agent (`configureMetrics()`), middleware (CallLogging, DefaultHeaders,
 StatusPages, Compression, AutoHeadResponse), then calls `configureRoutes()`.
@@ -76,13 +95,19 @@ StatusPages, Compression, AutoHeadResponse), then calls `configureRoutes()`.
 5. Builds `https://github.com/{account}/{repo}/blob/{branch}/{path}#L{begin}[-L{end}]` and 302-redirects the browser
 6. On any error: redirects to `/problem?msg=<encoded>&<params>` instead
 
-Core modules in `src/main/kotlin/com/pambrose/srcref/`:
+The library, in `srcref-core/src/main/kotlin/com/pambrose/srcref/`:
+
+- **Api.kt** — Public `Api.srcrefUrl()` function for programmatic use.
+- **QueryParams.kt** — Enum defining all 12 URL query parameters with defaults and validation. Begin params (`bregex`,
+  `boccur`, `boffset`, `btopd`) are required; end params (`eregex`, `eoccur`, `eoffset`, `etopd`) are optional.
+- **SrcrefUrls.kt** — Builds srcref URLs and query strings: `srcrefToGithubUrl()` and `toQueryParams()`.
+- **InternalSrcrefApi.kt** — The opt-in annotation for what the server shares.
+
+The server, in `srcref-server/src/main/kotlin/com/pambrose/srcref/`:
 
 - **Urls.kt** — Core logic. `calcLineNumber()` is the key algorithm; `githubRangeUrl()` orchestrates the full flow.
 - **ContentCache.kt** — ETag-based HTTP cache using `ConcurrentHashMap`. Background daemon thread evicts LRU entries
   every 5 min when size exceeds `MAX_CACHE_SIZE`. HTTP client has retry logic (3 retries, exponential backoff).
-- **QueryParams.kt** — Enum defining all 12 URL query parameters with defaults and validation. Begin params (`bregex`,
-  `boccur`, `boffset`, `btopd`) are required; end params (`eregex`, `eoccur`, `eoffset`, `etopd`) are optional.
 - **Routes.kt** — HTTP route definitions. Maps endpoints to handlers.
 - **PrometheusAgent.kt** — Installs `MicrometerMetrics`, registers `SrcrefMetrics`, embeds `PrometheusProxyAgent`
   (`com.pambrose:prometheus-proxy-ktor`) serving `/srcref_metrics` and `/srcref_agent_metrics` in-process from env
@@ -90,7 +115,6 @@ Core modules in `src/main/kotlin/com/pambrose/srcref/`:
 - **SrcrefMetrics.kt** — Custom Micrometer metrics for permalink resolutions, regex matching, GitHub fetches, and
   `ContentCache` gauges/evictions.
 - **Endpoints.kt** — Enum mapping endpoint names to lowercase paths.
-- **Api.kt** — Public `Api.srcrefUrl()` function for programmatic use (available as Maven Central dependency).
 - **pages/** — HTML pages using kotlinx.html DSL. `PageTemplate.kt` is the base template; `Edit.kt` (main form),
   `Error.kt`, `Version.kt`, `What.kt`, `Cache.kt` are individual pages. `Common.kt` has shared constants/utilities.
 
@@ -111,13 +135,17 @@ Core modules in `src/main/kotlin/com/pambrose/srcref/`:
 
 ## Testing
 
-Tests in `src/test/kotlin/` use Kotest `StringSpec` with JUnit5 runner:
+Tests use Kotest `StringSpec` with JUnit5 runner. The library's are in `srcref-core/src/test/kotlin/`:
 
-- **FileTests.kt** — `calcLineNumber()`: top-down/bottom-up, offsets, invalid regex, occurrence out of range
-- **UrlsTest.kt** — `toQueryParams()`, `srcrefToGithubUrl()`, `toInt()`, `githubRangeUrl()` with edge cases
-- **ContentCacheTest.kt** — Cache CRUD, `markReferenced()`, `sortedByLastReferenced()`, volatile visibility
 - **ApiTest.kt** — `Api.srcrefUrl()`: default/custom params, HTML escaping, URL encoding
 - **QueryParamsTest.kt** — Enum entries, `defaultIfNull()`, `defaultIfBlank()`, `required()` validation
+- **SrcrefUrlsTest.kt** — `toQueryParams()`, `srcrefToGithubUrl()`, and that HTML escaping matches Commons Text
+
+The server's are in `srcref-server/src/test/kotlin/`:
+
+- **FileTests.kt** — `calcLineNumber()`: top-down/bottom-up, offsets, invalid regex, occurrence out of range
+- **UrlsTest.kt** — `toInt()`, `githubRangeUrl()` with edge cases
+- **ContentCacheTest.kt** — Cache CRUD, `markReferenced()`, `sortedByLastReferenced()`, volatile visibility
 - **RoutesIntegrationTest.kt** — Full HTTP integration tests using `ktor-server-test-host`
 - **PrometheusProxyIntegrationTest.kt** — End-to-end integration test with an in-process Prometheus Proxy scraping
   `/srcref_metrics` and `/srcref_agent_metrics` and verifying `/health/agent`
@@ -127,15 +155,17 @@ Tests in `src/test/kotlin/` use Kotest `StringSpec` with JUnit5 runner:
   Base Branch check, and the release's fast-forward of `master`
 - **EndpointsTest.kt**, **CommonTest.kt**, **MainTest.kt** — Unit tests for utilities
 
-Coverage is reported to Codecov via Kover. Codecov behavior is configured in `codecov.yml`:
-project status uses `auto` target with a 0.5% threshold; patch status targets 70% but is
+A `--tests` filter applies to both modules, so one that matches nothing passes rather than failing the build.
+
+Coverage is reported to Codecov via Kover; the root project's reports cover both modules. Codecov behavior is
+configured in `codecov.yml`: project status uses `auto` target with a 0.5% threshold; patch status targets 70% but is
 informational (won't gate PRs); generated `BuildConfig.kt` is ignored.
 
-Test log output is quieted by `src/test/resources/logback-test.xml`, which sets the `io.ktor` logger to
+Test log output is quieted by `srcref-server/src/test/resources/logback-test.xml`, which sets the `io.ktor` logger to
 `WARN` and `io.prometheus.proxy.ProxyUtils` / `io.prometheus.agent` to `ERROR` so test-host startup, `CallLogging`
 request logs, and integration-test proxy polling don't clutter test runs.
 
-The test task drops every `PROMETHEUS_*` environment variable and `PROXY_HOSTNAME` (`build.gradle.kts`), so a shell
+The test task drops every `PROMETHEUS_*` environment variable and `PROXY_HOSTNAME` (`srcref-server/build.gradle.kts`), so a shell
 configured for a proxy can't start the embedded agent in `testApplication { module() }` or change the defaults the
 tests assert.
 
@@ -145,7 +175,7 @@ tests assert.
 - Detekt for static analysis (code smells, complexity, potential bugs). Config in `config/detekt/detekt.yml`;
   pre-existing violations are snapshotted in `config/detekt/detekt-baseline.xml`. Both run as part of
   `./gradlew check`. After intentional new violations or fixes, regenerate the baseline with
-  `./gradlew detektBaseline`.
+  `./gradlew :srcref-server:detektBaseline`. The library has no baseline.
 - Disabled ktlint rules (via `.editorconfig`): `no-wildcard-imports`, `string-template-indent`, `indent`,
   `chain-method-continuation`, `import-ordering`.
 - 120 char line length, 2-space indentation, UTF-8, LF line endings.
@@ -186,25 +216,27 @@ The build is reproducible: pass `-PreleaseDate=MM/dd/yyyy` and `-PbuildTime=<epo
 embedded in `BuildConfig`. Without overrides they default to "now".
 
 `llms.txt` exists in two identical copies with no build step or script to sync them: the repo-root copy, and
-`src/main/resources/public/llms.txt`, which Ktor serves at https://www.srcref.com/llms.txt via `staticResources`.
-Edit both together. Neither mentions the version, so a version bump alone does not touch them.
+`srcref-server/src/main/resources/public/llms.txt`, which Ktor serves at <https://www.srcref.com/llms.txt> via
+`staticResources`. Edit both together. Neither mentions the version, so a version bump alone does not touch them.
 
 ## Dependencies
 
 Managed via `gradle/libs.versions.toml`. Key frameworks: Ktor (HTTP server/client), kotlinx.html (HTML DSL), Kotest (
 testing), Micrometer + `prometheus-proxy-ktor` (metrics & embedded Prometheus Proxy agent), Dropwizard Metrics (JVM
 thread dump), kotlin-logging + Logback, Dokka (KDoc generation). JVM toolchain: Java 17
-(`jvm` in `libs.versions.toml`), so the code and the published library target 17. The tests run on Java 25 (`jre`), the
-Java the Docker image runs; Gradle downloads that JDK through the foojay toolchain resolver if it isn't installed. The
-test JVM, like the image's, gets `--enable-native-access=ALL-UNNAMED` and `--sun-misc-unsafe-memory-access=allow` so
-Jansi's native library and Netty's gRPC transport run without warnings on Java 25.
+(`jvm` in `libs.versions.toml`), so the code and the published library target 17. The library's tests run on 17 too. The
+server's run on Java 25 (`jre`), the Java the Docker image runs; Gradle downloads that JDK through the foojay toolchain
+resolver if it isn't installed. The server's test JVM, like the image's, gets `--enable-native-access=ALL-UNNAMED` and
+`--sun-misc-unsafe-memory-access=allow` so Jansi's native library and Netty's gRPC transport run without warnings on
+Java 25.
 
 Build metadata (VERSION, RELEASE_DATE, BUILD_TIME) is generated at compile time by the `buildconfig` Gradle plugin into
 a `BuildConfig` class.
 
 ## Publishing
 
-Published to Maven Central as `com.pambrose:srcref` via the vanniktech maven-publish plugin (`com.vanniktech.maven.publish`).
+The library, `srcref-core/`, is published to Maven Central as `com.pambrose:srcref` via the vanniktech maven-publish
+plugin (`com.vanniktech.maven.publish`), configured in `srcref-core/build.gradle.kts`. The server isn't published.
 Dokka generates the javadoc jar from KDoc comments. Signing uses in-memory GPG keys via `signingInMemoryKey`,
 `signingInMemoryKeyId`, and `signingInMemoryKeyPassword` Gradle properties.
 
@@ -233,7 +265,7 @@ missing or empty. The error names the missing keychain entry, not its value.
   consuming build's repositories. Needs no credentials.
 - `make publish-maven-central` — publish and release to Maven Central (`make release` runs it as its last step).
 - `make publish-snapshot` — publish `VERSION-SNAPSHOT` to Maven Central.
-- `make kdocs` — generate KDoc HTML documentation to `build/dokka/html/`.
+- `make kdocs` — generate the library's KDoc HTML documentation to `srcref-core/build/dokka/html/`.
 
 ## Releasing
 
@@ -334,7 +366,8 @@ Six GitHub Actions workflows in `.github/workflows/`:
 
 All run on `ubuntu-latest`. Tests, Documentation, and Security use Temurin JDK 17 and `gradle/actions/setup-gradle`; the
 test task itself runs on the JDK 25 toolchain, which Gradle downloads through foojay (see Dependencies). `docs.yml`
-copies `build/dokka/html` into `website/srcref/site/api-docs` so the KDoc is published under `/api-docs/`. Its `build`
+copies `srcref-core/build/dokka/html` into `website/srcref/site/api-docs` so the library's KDoc is published under
+`/api-docs/`. Its `build`
 job runs on both branches, and its `deploy` job on `master` alone, so the live site describes the last release. Every
 `setup-gradle` step saves Gradle's cache on `develop` and `master` pushes and only reads it on PRs; left to its default
 it would save on `master` alone, and PRs to `develop` would restore a cache as old as the last release. The site's theme

@@ -80,7 +80,7 @@ detekt:  ## Run detekt static analysis
 	./gradlew detekt
 
 detekt-baseline:  ## Regenerate the detekt baseline
-	./gradlew detektBaseline
+	./gradlew :srcref-server:detektBaseline
 
 zizmor:  ## Audit GitHub Actions workflows and Dependabot config with zizmor
 	uvx zizmor .
@@ -123,7 +123,7 @@ ci:  ## Run the CI workflows' build steps locally (tests, docs site, zizmor), wi
 	# docs.yml
 	./gradlew dokkaGeneratePublicationHtml
 	cd $(SITE_DIR) && uv run zensical build --clean
-	cp -r build/dokka/html $(SITE_DIR)/site/api-docs
+	cp -r srcref-core/build/dokka/html $(SITE_DIR)/site/api-docs
 	# zizmor.yml
 	$(MAKE) zizmor
 
@@ -137,7 +137,7 @@ fatjar: build  ## Build the fat JAR
 	./gradlew buildFatJar
 
 uber: fatjar  ## Build and run the fat JAR
-	java -jar build/libs/srcref-all.jar
+	java -jar srcref-server/build/libs/srcref-all.jar
 
 run-docker: _require-version  ## Run the published Docker image locally
 	docker run --rm --env-file=docker_env_vars -p 8080:8080 pambrose/srcref:$(VERSION)
@@ -309,7 +309,7 @@ versions:  ## List the dependencies with newer versions, and any that could not 
 versions-all:  ## The plugin's full dependency report, up-to-date dependencies included
 	./gradlew dependencyUpdates --no-configuration-cache --no-parallel --output-formatter=plain
 
-kdocs:  ## Generate KDoc HTML documentation
+kdocs:  ## Generate the library's KDoc HTML documentation
 	./gradlew dokkaGeneratePublicationHtml
 
 check-site:  ## Check for outdated website dependencies

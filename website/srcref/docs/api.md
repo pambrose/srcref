@@ -5,7 +5,8 @@ icon: lucide/code
 # Programmatic API
 
 srcref is published to **Maven Central** as `com.pambrose:srcref`, providing
-the `Api.srcrefUrl()` function for generating srcref URLs programmatically.
+the `Api.srcrefUrl()` function for generating srcref URLs programmatically. Its only dependency is the Kotlin
+standard library. The server isn't part of it: to run your own, see [Deployment](deployment.md).
 
 ## Installation
 
@@ -93,7 +94,7 @@ GitHub permalink.
 Highlight a single line by providing only the begin regex:
 
 ```kotlin
---8<-- "src/test/kotlin/website/ApiExamples.kt:basic-usage"
+--8<-- "srcref-server/src/test/kotlin/website/ApiExamples.kt:basic-usage"
 ```
 
 ### Line Range
@@ -101,7 +102,7 @@ Highlight a single line by providing only the begin regex:
 Highlight a range of lines from begin to end pattern:
 
 ```kotlin
---8<-- "src/test/kotlin/website/ApiExamples.kt:line-range"
+--8<-- "srcref-server/src/test/kotlin/website/ApiExamples.kt:line-range"
 ```
 
 ### Selecting the Nth Occurrence
@@ -109,7 +110,7 @@ Highlight a range of lines from begin to end pattern:
 When a pattern matches multiple lines, select which one:
 
 ```kotlin
---8<-- "src/test/kotlin/website/ApiExamples.kt:occurrence"
+--8<-- "srcref-server/src/test/kotlin/website/ApiExamples.kt:occurrence"
 ```
 
 ### Bottom-Up Search
@@ -118,7 +119,7 @@ Search from the end of the file backward — useful for finding the **last**
 occurrence of a pattern:
 
 ```kotlin
---8<-- "src/test/kotlin/website/ApiExamples.kt:bottom-up"
+--8<-- "srcref-server/src/test/kotlin/website/ApiExamples.kt:bottom-up"
 ```
 
 ### Line Offsets
@@ -126,7 +127,7 @@ occurrence of a pattern:
 Shift the highlight above or below the actual match:
 
 ```kotlin
---8<-- "src/test/kotlin/website/ApiExamples.kt:offset"
+--8<-- "srcref-server/src/test/kotlin/website/ApiExamples.kt:offset"
 ```
 
 ### HTML-Escaped Output
@@ -135,7 +136,7 @@ When embedding a srcref URL in HTML, enable escaping to safely handle `&`
 characters:
 
 ```kotlin
---8<-- "src/test/kotlin/website/ApiExamples.kt:html-escaped"
+--8<-- "srcref-server/src/test/kotlin/website/ApiExamples.kt:html-escaped"
 ```
 
 ### Custom Prefix and Branch
@@ -143,7 +144,7 @@ characters:
 For self-hosted instances or non-default branches:
 
 ```kotlin
---8<-- "src/test/kotlin/website/ApiExamples.kt:custom-prefix"
+--8<-- "srcref-server/src/test/kotlin/website/ApiExamples.kt:custom-prefix"
 ```
 
 ### Complex Range Selection
@@ -151,7 +152,7 @@ For self-hosted instances or non-default branches:
 Combine multiple parameters for precise targeting:
 
 ```kotlin
---8<-- "src/test/kotlin/website/ApiExamples.kt:complex-range"
+--8<-- "srcref-server/src/test/kotlin/website/ApiExamples.kt:complex-range"
 ```
 
 ## Use Cases
@@ -161,7 +162,7 @@ Combine multiple parameters for precise targeting:
 Generate links for use in README files or documentation:
 
 ```kotlin
---8<-- "src/test/kotlin/website/AdvancedExamples.kt:documentation-link"
+--8<-- "srcref-server/src/test/kotlin/website/AdvancedExamples.kt:documentation-link"
 ```
 
 ### Embedding in HTML Pages
@@ -169,7 +170,7 @@ Generate links for use in README files or documentation:
 Use `escapeHtml4 = true` for safe HTML embedding:
 
 ```kotlin
---8<-- "src/test/kotlin/website/AdvancedExamples.kt:html-link"
+--8<-- "srcref-server/src/test/kotlin/website/AdvancedExamples.kt:html-link"
 ```
 
 ### Linking to Multiple Files
@@ -177,7 +178,7 @@ Use `escapeHtml4 = true` for safe HTML embedding:
 Create links to different files in the same repository:
 
 ```kotlin
---8<-- "src/test/kotlin/website/AdvancedExamples.kt:multiple-files"
+--8<-- "srcref-server/src/test/kotlin/website/AdvancedExamples.kt:multiple-files"
 ```
 
 ### Linking to Presentation Slides
