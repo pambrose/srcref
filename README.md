@@ -43,7 +43,7 @@ The full documentation, including a regex guide, deployment instructions, and th
 val permalink = Api.srcrefUrl(
     account = "pambrose",
     repo = "srcref",
-    path = "src/main/kotlin/Main.kt",
+    path = "srcref-server/src/main/kotlin/com/pambrose/srcref/Main.kt",
     beginRegex = "fun main",
     endRegex = "embeddedServer"
 )
@@ -65,13 +65,13 @@ val permalink = Api.srcrefUrl(
 
 To highlight all the lines from the first occurrence
 of `install(CallLogging)` to 3 lines beyond the first occurrence of `install(Compression)` in
-[src/main/kotlin/Main.kt](https://github.com/pambrose/srcref/blob/master/src/main/kotlin/com/pambrose/srcref/Main.kt),
+[Main.kt](https://github.com/pambrose/srcref/blob/master/srcref-server/src/main/kotlin/com/pambrose/srcref/Main.kt),
 create a _srcref_ URL using
-[these values](https://www.srcref.com/edit?account=pambrose&repo=srcref&branch=master&path=src%2Fmain%2Fkotlin%2Fcom%2Fpambrose%2Fsrcref%2FMain.kt&bregex=install%5C%28CallLogging%5C%29&boccur=1&boffset=0&btopd=true&eregex=install%5C%28Compression%5C%29&eoccur=1&eoffset=3&etopd=false)
+[these values](https://www.srcref.com/edit?account=pambrose&repo=srcref&branch=master&path=srcref-server%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fpambrose%2Fsrcref%2FMain.kt&bregex=install%5C%28CallLogging%5C%29&boccur=1&boffset=0&btopd=true&eregex=install%5C%28Compression%5C%29&eoccur=1&eoffset=3&etopd=false)
 .
 
 The corresponding _srcref_ URL generates this
-[GitHub permalink](https://www.srcref.com/github?account=pambrose&repo=srcref&branch=master&path=src%2Fmain%2Fkotlin%2Fcom%2Fpambrose%2Fsrcref%2FMain.kt&bregex=install%5C%28CallLogging%5C%29&boccur=1&boffset=0&btopd=true&eregex=install%5C%28Compression%5C%29&eoccur=1&eoffset=3&etopd=false)
+[GitHub permalink](https://www.srcref.com/github?account=pambrose&repo=srcref&branch=master&path=srcref-server%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fpambrose%2Fsrcref%2FMain.kt&bregex=install%5C%28CallLogging%5C%29&boccur=1&boffset=0&btopd=true&eregex=install%5C%28Compression%5C%29&eoccur=1&eoffset=3&etopd=false)
 .
 
 ## Query Parameters
@@ -100,6 +100,9 @@ Add `&edit` to a _srcref_ URL to edit it.
 _srcref_ URLs can be generated programmatically with the `srcrefUrl()` call. An example can be seen
 [here](https://www.srcref.com/github?account=kslides&repo=kslides&branch=master&path=kslides-core%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fkslides%2FPresentation.kt&bregex=srcrefUrl%5C%28&boccur=1&boffset=0&btopd=true&eregex=escapeHtml4+%3D+true&eoccur=1&eoffset=1&etopd=true)
 .
+
+The library's only dependency is the Kotlin standard library. It doesn't include the server; to run your own, see
+[Deployment Options](#deployment-options).
 
 <details open>
 <summary>Gradle (Kotlin DSL):</summary>
@@ -217,7 +220,7 @@ cd srcref
 
 # ...or build a self-contained JAR and run that
 ./gradlew buildFatJar
-java -jar build/libs/srcref-all.jar
+java -jar srcref-server/build/libs/srcref-all.jar
 ```
 
 ### Option 2: Docker Deployment
@@ -327,6 +330,8 @@ srcref provides detailed error messages for common issues:
 # Clone repository
 git clone https://github.com/pambrose/srcref.git
 cd srcref
+
+# The server is in srcref-server/, and the library published to Maven Central in srcref-core/
 
 # List available make targets
 make help

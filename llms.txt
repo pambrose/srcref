@@ -44,7 +44,7 @@ Available as a Maven Central dependency for Kotlin/JVM projects:
 val permalink = Api.srcrefUrl(
     account = "pambrose",
     repo = "srcref",
-    path = "src/main/kotlin/Main.kt",
+    path = "srcref-server/src/main/kotlin/com/pambrose/srcref/Main.kt",
     beginRegex = "fun main",
     endRegex = "embeddedServer"
 )

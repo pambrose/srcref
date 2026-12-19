@@ -48,7 +48,7 @@ and redirects to the correct GitHub permalink — no matter how the file has cha
 Here's how to create a srcref URL that highlights the `main` function in this project:
 
 ```kotlin
---8<-- "src/test/kotlin/website/ApiExamples.kt:basic-usage"
+--8<-- "srcref-server/src/test/kotlin/website/ApiExamples.kt:basic-usage"
 ```
 
 This generates a URL that, when visited, dynamically finds `fun main` in `Main.kt` and

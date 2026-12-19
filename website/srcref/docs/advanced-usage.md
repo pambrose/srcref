@@ -15,7 +15,7 @@ Top-down search scans the file from line 1 to the last line. This is the
 default and works well for most cases:
 
 ```kotlin
---8<-- "src/test/kotlin/website/ApiExamples.kt:basic-usage"
+--8<-- "srcref-server/src/test/kotlin/website/ApiExamples.kt:basic-usage"
 ```
 
 ### Bottom-Up Search
@@ -24,7 +24,7 @@ Bottom-up search scans from the last line upward. This is powerful for
 finding **closing** constructs or the **last** occurrence of a pattern:
 
 ```kotlin
---8<-- "src/test/kotlin/website/AdvancedExamples.kt:bottom-up-last-brace"
+--8<-- "srcref-server/src/test/kotlin/website/AdvancedExamples.kt:bottom-up-last-brace"
 ```
 
 !!! tip "When to Use Bottom-Up"
@@ -39,7 +39,7 @@ You can use different directions for begin and end patterns. A common
 pattern is top-down for the start and bottom-up for the end:
 
 ```kotlin
---8<-- "src/test/kotlin/website/AdvancedExamples.kt:entire-function"
+--8<-- "srcref-server/src/test/kotlin/website/AdvancedExamples.kt:entire-function"
 ```
 
 This finds `calcLineNumber` from the top and its closing `}` from the bottom,
@@ -53,7 +53,7 @@ Use a positive offset to skip past a function signature and highlight only
 the body:
 
 ```kotlin
---8<-- "src/test/kotlin/website/AdvancedExamples.kt:skip-to-body"
+--8<-- "srcref-server/src/test/kotlin/website/AdvancedExamples.kt:skip-to-body"
 ```
 
 ### Context Above the Match
@@ -62,7 +62,7 @@ Use a negative offset to include lines **before** the match — useful for
 capturing documentation comments or annotations:
 
 ```kotlin
---8<-- "src/test/kotlin/website/AdvancedExamples.kt:negative-offset"
+--8<-- "srcref-server/src/test/kotlin/website/AdvancedExamples.kt:negative-offset"
 ```
 
 This highlights 5 lines above `calcLineNumber`, capturing its KDoc comment.
@@ -75,7 +75,7 @@ Combine offsets on both begin and end to narrow a range:
 - `endOffset = -1` skips the closing line
 
 ```kotlin
---8<-- "src/test/kotlin/website/AdvancedExamples.kt:skip-to-body"
+--8<-- "srcref-server/src/test/kotlin/website/AdvancedExamples.kt:skip-to-body"
 ```
 
 ## Occurrence Selection
@@ -85,7 +85,7 @@ Combine offsets on both begin and end to narrow a range:
 When a pattern appears multiple times, use occurrence to pick the right one:
 
 ```kotlin
---8<-- "src/test/kotlin/website/AdvancedExamples.kt:nth-occurrence"
+--8<-- "srcref-server/src/test/kotlin/website/AdvancedExamples.kt:nth-occurrence"
 ```
 
 ### Occurrence with Bottom-Up Search
@@ -107,19 +107,19 @@ the file:
 Match the declaration at the top and the closing brace from the bottom:
 
 ```kotlin
---8<-- "src/test/kotlin/website/AdvancedExamples.kt:entire-function"
+--8<-- "srcref-server/src/test/kotlin/website/AdvancedExamples.kt:entire-function"
 ```
 
 ### Highlighting a Companion Object
 
 ```kotlin
---8<-- "src/test/kotlin/website/AdvancedExamples.kt:companion-object"
+--8<-- "srcref-server/src/test/kotlin/website/AdvancedExamples.kt:companion-object"
 ```
 
 ### Highlighting a When Expression
 
 ```kotlin
---8<-- "src/test/kotlin/website/AdvancedExamples.kt:when-expression"
+--8<-- "srcref-server/src/test/kotlin/website/AdvancedExamples.kt:when-expression"
 ```
 
 ### Highlighting Enum Entries
@@ -127,13 +127,13 @@ Match the declaration at the top and the closing brace from the bottom:
 Match from the first entry to the last:
 
 ```kotlin
---8<-- "src/test/kotlin/website/AdvancedExamples.kt:enum-values"
+--8<-- "srcref-server/src/test/kotlin/website/AdvancedExamples.kt:enum-values"
 ```
 
 ### Highlighting a Route Handler
 
 ```kotlin
---8<-- "src/test/kotlin/website/AdvancedExamples.kt:route-handler"
+--8<-- "srcref-server/src/test/kotlin/website/AdvancedExamples.kt:route-handler"
 ```
 
 ## Indentation-Aware Patterns
@@ -177,7 +177,7 @@ Append `&edit` to any srcref URL to open it in the web editor with all
 fields pre-populated:
 
 ```
---8<-- "src/test/kotlin/website/UrlExamples.txt:web-edit"
+--8<-- "srcref-server/src/test/kotlin/website/UrlExamples.txt:web-edit"
 ```
 
 ### Manually Constructing URLs
@@ -186,13 +186,13 @@ When you can't use the API, construct URLs directly. Remember to URL-encode
 parameter values:
 
 ```
---8<-- "src/test/kotlin/website/UrlExamples.txt:web-single-line"
+--8<-- "srcref-server/src/test/kotlin/website/UrlExamples.txt:web-single-line"
 ```
 
 For line ranges, add the end parameters:
 
 ```
---8<-- "src/test/kotlin/website/UrlExamples.txt:web-line-range"
+--8<-- "srcref-server/src/test/kotlin/website/UrlExamples.txt:web-line-range"
 ```
 
 ## Self-Hosting Tips
@@ -202,7 +202,7 @@ For line ranges, add the end parameters:
 When self-hosting, set the `prefix` parameter to your instance URL:
 
 ```kotlin
---8<-- "src/test/kotlin/website/ApiExamples.kt:custom-prefix"
+--8<-- "srcref-server/src/test/kotlin/website/ApiExamples.kt:custom-prefix"
 ```
 
 ### Private Repositories
