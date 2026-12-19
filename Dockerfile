@@ -19,8 +19,8 @@ RUN chown -R $APPLICATION_USER /app
 # Mark this container to use the specified $APPLICATION_USER
 USER $APPLICATION_USER
 
-COPY ./build/libs/srcref-all.jar /app/srcref-all.jar
-COPY src/main/resources /app/src/main/resources
+COPY srcref-server/build/libs/srcref-all.jar /app/srcref-all.jar
+COPY srcref-server/src/main/resources /app/src/main/resources
 
 # Make /app the working directory
 WORKDIR /app

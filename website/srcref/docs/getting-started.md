@@ -56,7 +56,7 @@ highlight a range of lines from the begin match to the end match.
 Add `&edit` to any srcref URL to open it in the editor with all fields pre-filled:
 
 ```
---8<-- "src/test/kotlin/website/UrlExamples.txt:web-edit"
+--8<-- "srcref-server/src/test/kotlin/website/UrlExamples.txt:web-edit"
 ```
 
 ## Using the Programmatic API
@@ -92,13 +92,13 @@ Add `&edit` to any srcref URL to open it in the editor with all fields pre-fille
 ### Generate a Single-Line Link
 
 ```kotlin
---8<-- "src/test/kotlin/website/ApiExamples.kt:single-line"
+--8<-- "srcref-server/src/test/kotlin/website/ApiExamples.kt:single-line"
 ```
 
 ### Generate a Line-Range Link
 
 ```kotlin
---8<-- "src/test/kotlin/website/ApiExamples.kt:line-range"
+--8<-- "srcref-server/src/test/kotlin/website/ApiExamples.kt:line-range"
 ```
 
 ## Example Walkthrough
@@ -115,7 +115,7 @@ Enter these values:
 | Account         | `pambrose`                                              |
 | Repo            | `srcref`                                                |
 | Branch          | `master`                                                |
-| Path            | `src/main/kotlin/com/pambrose/srcref/Main.kt`          |
+| Path            | `srcref-server/src/main/kotlin/com/pambrose/srcref/Main.kt` |
 | Begin Regex     | `install\(CallLogging\)`                                |
 | Begin Occur     | `1`                                                     |
 | Begin Offset    | `0`                                                     |
@@ -128,7 +128,7 @@ Enter these values:
 ### Using the API
 
 ```kotlin
---8<-- "src/test/kotlin/website/ApiExamples.kt:line-range"
+--8<-- "srcref-server/src/test/kotlin/website/ApiExamples.kt:line-range"
 ```
 
 Both approaches produce a URL that, when clicked, redirects to the exact
@@ -142,19 +142,19 @@ Here are some patterns you'll use frequently:
 ### Highlight a Function
 
 ```kotlin
---8<-- "src/test/kotlin/website/ApiExamples.kt:function-highlight"
+--8<-- "srcref-server/src/test/kotlin/website/ApiExamples.kt:function-highlight"
 ```
 
 ### Highlight a Class
 
 ```kotlin
---8<-- "src/test/kotlin/website/ApiExamples.kt:class-definition"
+--8<-- "srcref-server/src/test/kotlin/website/ApiExamples.kt:class-definition"
 ```
 
 ### Highlight All Imports
 
 ```kotlin
---8<-- "src/test/kotlin/website/ApiExamples.kt:import-statement"
+--8<-- "srcref-server/src/test/kotlin/website/ApiExamples.kt:import-statement"
 ```
 
 ## What's Next?

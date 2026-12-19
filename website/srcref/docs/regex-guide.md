@@ -18,7 +18,7 @@ The simplest pattern is a literal string. If the target line contains the
 string, it matches:
 
 ```kotlin
---8<-- "src/test/kotlin/website/RegexExamples.kt:literal-string"
+--8<-- "srcref-server/src/test/kotlin/website/RegexExamples.kt:literal-string"
 ```
 
 No special syntax needed — just type the text you want to find.
@@ -54,7 +54,7 @@ The most common escaping need — function calls, constructors, and method
 invocations all contain parentheses:
 
 ```kotlin
---8<-- "src/test/kotlin/website/RegexExamples.kt:escape-parens"
+--8<-- "srcref-server/src/test/kotlin/website/RegexExamples.kt:escape-parens"
 ```
 
 ### Square Brackets
@@ -62,7 +62,7 @@ invocations all contain parentheses:
 Used in array access, destructuring, and Kotlin lambda syntax:
 
 ```kotlin
---8<-- "src/test/kotlin/website/RegexExamples.kt:escape-brackets"
+--8<-- "srcref-server/src/test/kotlin/website/RegexExamples.kt:escape-brackets"
 ```
 
 ### Curly Braces
@@ -70,7 +70,7 @@ Used in array access, destructuring, and Kotlin lambda syntax:
 Used in string templates, blocks, and quantifiers:
 
 ```kotlin
---8<-- "src/test/kotlin/website/RegexExamples.kt:escape-braces"
+--8<-- "srcref-server/src/test/kotlin/website/RegexExamples.kt:escape-braces"
 ```
 
 ## Wildcards and Quantifiers
@@ -81,7 +81,7 @@ A dot matches any single character. Combined with quantifiers, it matches
 flexible stretches of text:
 
 ```kotlin
---8<-- "src/test/kotlin/website/RegexExamples.kt:dot-wildcard"
+--8<-- "srcref-server/src/test/kotlin/website/RegexExamples.kt:dot-wildcard"
 ```
 
 This matches any line containing `install(` followed by one or more characters
@@ -98,7 +98,7 @@ and a closing `)`.
 | `X{n,m}` | Between n and m of X   | `\w{2,10}` = 2-10 word chars |
 
 ```kotlin
---8<-- "src/test/kotlin/website/RegexExamples.kt:quantifiers"
+--8<-- "srcref-server/src/test/kotlin/website/RegexExamples.kt:quantifiers"
 ```
 
 !!! danger "Avoid Catastrophic Backtracking"
@@ -120,7 +120,7 @@ Use `^` to match only at the beginning of a line. This is useful for
 distinguishing top-level declarations from nested ones:
 
 ```kotlin
---8<-- "src/test/kotlin/website/RegexExamples.kt:anchor-start"
+--8<-- "srcref-server/src/test/kotlin/website/RegexExamples.kt:anchor-start"
 ```
 
 ### `$` — End of Line
@@ -140,7 +140,7 @@ Match any single character from a set:
 | `[^abc]` | Matches anything except `a`, `b`, `c` |
 
 ```kotlin
---8<-- "src/test/kotlin/website/RegexExamples.kt:character-class"
+--8<-- "srcref-server/src/test/kotlin/website/RegexExamples.kt:character-class"
 ```
 
 ### Shorthand Character Classes
@@ -159,7 +159,7 @@ Match any single character from a set:
 Use `\b` to match at word boundaries, preventing partial matches:
 
 ```kotlin
---8<-- "src/test/kotlin/website/RegexExamples.kt:word-boundary"
+--8<-- "srcref-server/src/test/kotlin/website/RegexExamples.kt:word-boundary"
 ```
 
 Without `\b`, a pattern like `fun` would also match inside words like
@@ -170,7 +170,7 @@ Without `\b`, a pattern like `fun` would also match inside words like
 Use `|` to match one of several alternatives:
 
 ```kotlin
---8<-- "src/test/kotlin/website/RegexExamples.kt:alternation"
+--8<-- "srcref-server/src/test/kotlin/website/RegexExamples.kt:alternation"
 ```
 
 ## Recipes for Common Code Patterns
@@ -178,31 +178,31 @@ Use `|` to match one of several alternatives:
 ### Match a Function Declaration
 
 ```kotlin
---8<-- "src/test/kotlin/website/RegexExamples.kt:function-pattern"
+--8<-- "srcref-server/src/test/kotlin/website/RegexExamples.kt:function-pattern"
 ```
 
 ### Match a Class or Object
 
 ```kotlin
---8<-- "src/test/kotlin/website/RegexExamples.kt:class-pattern"
+--8<-- "srcref-server/src/test/kotlin/website/RegexExamples.kt:class-pattern"
 ```
 
 ### Match an Enum Entry
 
 ```kotlin
---8<-- "src/test/kotlin/website/RegexExamples.kt:enum-entry-pattern"
+--8<-- "srcref-server/src/test/kotlin/website/RegexExamples.kt:enum-entry-pattern"
 ```
 
 ### Match an Annotation
 
 ```kotlin
---8<-- "src/test/kotlin/website/RegexExamples.kt:annotation-pattern"
+--8<-- "srcref-server/src/test/kotlin/website/RegexExamples.kt:annotation-pattern"
 ```
 
 ### Match a Comment
 
 ```kotlin
---8<-- "src/test/kotlin/website/RegexExamples.kt:comment-pattern"
+--8<-- "srcref-server/src/test/kotlin/website/RegexExamples.kt:comment-pattern"
 ```
 
 ## Language-Specific Patterns
