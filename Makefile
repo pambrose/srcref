@@ -30,6 +30,9 @@ RELEASE_VERSION_FILES := README.md website/srcref/docs/api.md website/srcref/doc
 # HEAD when make started. `release` passes it on to `_confirm-release`, which publishes nothing if HEAD has moved
 # since release-check vetted it.
 RELEASE_SHA := $(shell git rev-parse HEAD 2>/dev/null)
+# The files `make release` shows in full before any of the release's code runs here (_review-release): those that run
+# while it builds and publishes. Everything else changed since the last release is listed by name.
+RELEASE_REVIEW_PATHS := '*.gradle.kts' '*gradle.properties' gradle gradlew Makefile Dockerfile
 
 WEBSITE_DIR := website
 SITE_DIR := $(WEBSITE_DIR)/srcref
@@ -209,6 +212,24 @@ release-check: _require-final-version _check-gpg-env _check-maven-central-env  #
 		|| { echo "ERROR: com.pambrose:srcref:$(VERSION) is already on Maven Central; bump the version" >&2; exit 1; }
 	@echo "Ready to release $(VERSION) from $$(git rev-parse --short HEAD)"
 
+# make tests is the first step to run the release's code on this machine, and publish-maven-central runs it again with
+# the signing key and Maven Central login in its environment. CI passing doesn't say who wrote that code, so this shows
+# every commit since the last release, the files they changed, and the build files in full, and asks before any of it
+# runs. The pager stops at each screenful; output that fits on one screen prints straight through.
+_review-release:
+	@git fetch -q --tags origin
+	@prev=$$(git describe --tags --abbrev=0 --exclude '$(VERSION)' 2>/dev/null) \
+		|| { echo "ERROR: no earlier release tag to compare HEAD with" >&2; exit 1; }; \
+	{ echo "Commits since $$prev:"; \
+		git --no-pager log --format='  %h %ad %an: %s' --date=short "$$prev..HEAD"; \
+		echo; echo "Files changed since $$prev:"; \
+		git --no-pager diff --stat=120 "$$prev" HEAD; \
+		echo; echo "Build files changed since $$prev, in full:"; \
+		git --no-pager diff "$$prev" HEAD -- $(RELEASE_REVIEW_PATHS); \
+	} | LESS=FRX $$(git var GIT_PAGER)
+	@printf 'Do you recognize every commit and build change above? [y/N] ' && read -r ans && [ "$$ans" = "y" ] \
+		|| { echo "Nothing run or published."; exit 1; }
+
 # `release` passes RELEASE_SHA, the HEAD that release-check vetted and the tests and image build ran on.
 _confirm-release:
 	@[ "$$(git rev-parse HEAD)" = "$(RELEASE_SHA)" ] \
@@ -220,14 +241,16 @@ _confirm-release:
 	@echo "  Maven Central: com.pambrose:srcref:$(VERSION)"
 	@printf 'Continue? [y/N] ' && read -r ans && [ "$$ans" = "y" ] || { echo "Nothing published."; exit 1; }
 
-# Each step runs only if the one before it passed, so nothing is published until the checkout passes release-check,
-# the tests, and a build of every image platform, and HEAD is still the commit those ran on. Docker Hub goes before
-# Maven Central: its tags can be overwritten, while a Maven Central release can't be removed. A pushed tag also shows
-# on Docker Hub at once, whereas repo1.maven.org can take a while to list a new release, so release-check's Docker Hub
-# check is the one that stops a second run. Master moves last, since its push deploys the docs site, which tells readers
-# to install VERSION. After a partial release, finish with the remaining targets.
-release:  ## Gate, test, build, publish VERSION, then move master to it (asks first)
+# Each step runs only if the one before it passed. None of the release's code runs here until the checkout passes
+# release-check and you've reviewed what changed since the last release (_review-release), and nothing is published
+# until the tests and a build of every image platform pass and HEAD is still the commit those ran on. Docker Hub goes
+# before Maven Central: its tags can be overwritten, while a Maven Central release can't be removed. A pushed tag also
+# shows on Docker Hub at once, whereas repo1.maven.org can take a while to list a new release, so release-check's Docker
+# Hub check is the one that stops a second run. Master moves last, since its push deploys the docs site, which tells
+# readers to install VERSION. After a partial release, finish with the remaining targets.
+release:  ## Gate, review, test, build, publish VERSION, then move master to it (asks twice)
 	$(MAKE) release-check
+	@$(MAKE) --no-print-directory _review-release
 	$(MAKE) tests
 	$(MAKE) docker-prebuild
 	@$(MAKE) --no-print-directory _confirm-release RELEASE_SHA=$(RELEASE_SHA)

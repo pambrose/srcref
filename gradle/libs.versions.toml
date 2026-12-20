@@ -25,7 +25,7 @@ logging = "8.0.7"
 micrometer = "1.18.1"
 prometheus-proxy = "4.10.0"
 text = "1.15.0"
-utils = "6.0.0"
+utils = "6.1.0"
 
 [libraries]
 # Kotlin

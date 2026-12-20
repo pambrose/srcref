@@ -29,12 +29,14 @@ jobs:
           cache-read-only: ${{ github.ref != 'refs/heads/develop' && github.ref != 'refs/heads/master' }}
       - run: ./gradlew dokkaGeneratePublicationHtml
 
-      # Build Zensical site
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      # Build the Zensical site with the versions locked in website/uv.lock, as make ci does, rather than whatever PyPI
+      # has that day. --locked fails the build if uv.lock is out of step with pyproject.toml instead of re-resolving it.
+      # uv installs the Python in website/.python-version. The few packages download in seconds, so there's no cache.
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          python-version: 3.x
-      - run: pip install zensical
-      - run: zensical build --clean
+          working-directory: website
+          enable-cache: false
+      - run: uv run --locked zensical build --clean
         working-directory: website/srcref
 
       # Copy kdocs into the site output

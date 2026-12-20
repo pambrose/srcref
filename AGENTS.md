@@ -192,7 +192,9 @@ weekly image scan reads it. Only `make release` moves it, fast-forwarding it to 
 release-promote`, never forced), so never squash, merge, or rebase `develop` into it, which would leave the two
 histories apart. The `Base Branch` workflow fails a pull request into `master` from any branch but a `hotfix/` one, and
 `master`'s branch protection requires it. Both branches' protection requires the `test` check, strictly, so a pull
-request goes behind when its base moves.
+request goes behind when its base moves. `develop`'s protection binds admins too, so a change reaches it only through a
+pull request whose `test` check passed, and `gh pr merge --admin` can't skip that. `master`'s doesn't bind admins,
+since `make release-promote` pushes the release to it directly.
 
 Dependabot's version updates go to `develop` (`target-branch`), but its security updates always open against `master`,
 whatever the config says: retarget each with `gh pr edit <number> --base develop`. A fix the last release can't wait for
@@ -283,7 +285,11 @@ nothing and fails unless:
 - the GPG signing setup and the Maven Central credentials `publish-maven-central` needs are in place
   (`_check-gpg-env`, `_check-maven-central-env`), and Docker is running.
 
-It then runs `make tests` and `make docker-prebuild` (every image platform, built but not pushed), and asks once,
+Before any of the release's code runs on your machine, it lists every commit since the last release tag and the files
+they changed, shows the build files (`RELEASE_REVIEW_PATHS` in the `Makefile`) in full, and asks whether you recognize
+all of it: `make tests` is the first step to run that code, `make publish-maven-central` runs it again with your
+signing key and Maven Central login in its environment, and CI passing doesn't say who wrote it. It then runs `make
+tests` and `make docker-prebuild` (every image platform, built but not pushed), and asks again before publishing,
 refusing if HEAD moved or the working tree changed during those steps. After a `y` it runs `make docker-push`, `make
 docker-verify` (both platforms present, `:latest` matches `:VERSION`), `make publish-maven-central`, and `make
 release-promote`, which fast-forwards `master` to the release, and so deploys the docs site. Docker Hub goes first
@@ -396,9 +402,9 @@ GitHub's 10 GB limit.
 `make ci` runs the build steps of the Tests, Documentation, and zizmor workflows locally, one after another, on the
 working tree (uncommitted changes included): `./gradlew --rerun-tasks check koverXmlReport`, the Dokka + Zensical site
 build with the KDoc copied in, and `make zizmor`. It skips the Codecov upload and the Pages deploy, and does not run the
-Security workflow. It differs from CI in two ways: it builds the site with the zensical version locked in
-`website/uv.lock` (`uv run`), whereas `docs.yml` runs `pip install zensical` and gets the latest release; and a zizmor
-finding fails `make ci`, where the workflow only uploads it.
+Security workflow. Both it and `docs.yml` build the site with the zensical version locked in `website/uv.lock`
+(`uv run`), so a Dependabot `uv` update changes the CI build too. It differs from CI in one way: a zizmor finding fails
+`make ci`, where the workflow only uploads it.
 
 The zizmor workflow uses `zizmorcore/zizmor-action` in its default Advanced Security mode: findings are uploaded as
 SARIF and appear in the repository's Security tab and as PR annotations, rather than failing the zizmor job itself.
