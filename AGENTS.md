@@ -157,9 +157,10 @@ The server's are in `srcref-server/src/test/kotlin/`:
 
 A `--tests` filter applies to both modules, so one that matches nothing passes rather than failing the build.
 
-Coverage is reported to Codecov via Kover; the root project's reports cover both modules. Codecov behavior is
-configured in `codecov.yml`: project status uses `auto` target with a 0.5% threshold; patch status targets 70% but is
-informational (won't gate PRs); generated `BuildConfig.kt` is ignored.
+Coverage is reported to Codecov via Kover; the root project's reports cover both modules. The Tests workflow's
+`coverage` job uploads the report with the run's OIDC token (`use_oidc`), so no Codecov token is stored. Codecov
+behavior is configured in `codecov.yml`: project status uses `auto` target with a 0.5% threshold; patch status targets
+70% but is informational (won't gate PRs); generated `BuildConfig.kt` is ignored.
 
 Test log output is quieted by `srcref-server/src/test/resources/logback-test.xml`, which sets the `io.ktor` logger to
 `WARN` and `io.prometheus.proxy.ProxyUtils` / `io.prometheus.agent` to `ERROR` so test-host startup, `CallLogging`
@@ -285,10 +286,17 @@ nothing and fails unless:
 - the GPG signing setup and the Maven Central credentials `publish-maven-central` needs are in place
   (`_check-gpg-env`, `_check-maven-central-env`), and Docker is running.
 
-Before any of the release's code runs on your machine, it lists every commit since the last release tag and the files
+Before any of the release's code runs on your machine, it lists every commit since the last release and the files
 they changed, shows the build files (`RELEASE_REVIEW_PATHS` in the `Makefile`) in full, and asks whether you recognize
 all of it: `make tests` is the first step to run that code, `make publish-maven-central` runs it again with your
-signing key and Maven Central login in its environment, and CI passing doesn't say who wrote it. It then runs `make
+signing key and Maven Central login in its environment, and CI passing doesn't say who wrote it. The last release is
+the latest version on Maven Central, which no GitHub token can change, rather than the nearest tag, which anyone who
+can push could plant after their commits; the review fails unless that version's tag is in HEAD's history. The
+repository's `Release tags` ruleset stops anyone, admins included, from moving or deleting a tag on GitHub, though
+creating one, as `gh release create` does, is allowed. The review deletes control characters, so nothing in a commit
+message or a file can hide lines on the terminal. It runs from the release's own `Makefile`, which make runs as soon as
+you start it, so it can't vouch for that file: before `make release`, read
+`git diff <last release> origin/develop -- Makefile`, which runs nothing. It then runs `make
 tests` and `make docker-prebuild` (every image platform, built but not pushed), and asks again before publishing,
 refusing if HEAD moved or the working tree changed during those steps. After a `y` it runs `make docker-push`, `make
 docker-verify` (both platforms present, `:latest` matches `:VERSION`), `make publish-maven-central`, and `make
@@ -383,13 +391,17 @@ Context7 chat widget (`data-library="/pambrose/srcref"`) to every page.
 The Security workflow's `image-scan` job builds the fat JAR and the image (`srcref:scan`), then runs
 `aquasecurity/trivy-action` on it, failing on a HIGH or CRITICAL vulnerability that has a fix, in either the Temurin
 base layer or a library in the fat JAR. It runs weekly as well as on changes, since a newly published CVE can affect
-code that hasn't changed; a schedule runs on the default branch, so that one scans `master`. On non-PR runs it also
-uploads the HIGH and CRITICAL findings, unfixed ones included, as SARIF to code scanning; PRs only print the table,
-since fork and Dependabot PRs lack the token to upload. The `codeql` job compiles with Gradle's caches and daemon off
+code that hasn't changed; a schedule runs on the default branch, so that one scans `master`. On `develop` and `master`
+it also writes the HIGH and CRITICAL findings, unfixed ones included, as SARIF, which the `image-scan-upload` job
+uploads to code scanning; PRs and manual runs on other branches only print the table. `image-scan` builds the branch's
+code, so it holds no token that writes anything, and `image-scan-upload`, which holds `security-events: write`, runs
+none of that code. The `codeql` job compiles with Gradle's caches and daemon off
 and the Kotlin compiler in-process, so CodeQL sees every source file; it is skipped on fork and Dependabot PRs. The
 `codeql` job is currently turned off (`if: false && …`) because CodeQL 2.27.6 supports only Kotlin below 2.4.30 and
 fails the compile on Kotlin 2.5. Turn it back on, by removing the `false &&`, once a codeql-action bump brings a CodeQL
-bundle that supports Kotlin 2.5. Because `make release-check` requires every check run on HEAD to pass, a failing scan
+bundle that supports Kotlin 2.5, and split its upload into its own job as `image-scan`'s is (its comment says how),
+since it compiles the branch's code while holding `security-events: write`. Because `make release-check` requires
+every check run on HEAD to pass, a failing scan
 blocks a release until it is fixed. The weekly run doesn't scan `develop`, so if its last push is more than a few days
 old, scan it again before a release: `gh workflow run security.yml --ref develop`. `make docker-scan` is the local
 check: it builds the same image as `srcref:local` and scans it with Docker Scout rather than Trivy, so the two can
@@ -416,6 +428,13 @@ Workflow conventions that keep zizmor clean:
 - Pin every action to a full commit SHA with a trailing `# vX.Y.Z` comment; Dependabot updates both.
 - Set `persist-credentials: false` on `actions/checkout`.
 - Declare an explicit `permissions:` block (least privilege) in every workflow.
+
+Two repository settings back these up. Actions requires every action to be pinned to a full commit SHA, so a run that
+uses one by tag fails. The default `GITHUB_TOKEN` is read-only and can't approve pull requests, so a workflow without a
+`permissions:` block can only read. A job that runs the branch's code (Gradle, the tests) holds no secret and no write
+or `id-token` permission: an upload that needs one goes in a separate job, which downloads the first job's artifact and
+runs nothing from the branch (`coverage` in `tests.yml`, `image-scan-upload` in `security.yml`). That stops a build
+dependency, or a branch pushed with a token that can't change workflows, from using it.
 
 Notes:
 

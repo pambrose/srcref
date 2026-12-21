@@ -31,8 +31,11 @@ RELEASE_VERSION_FILES := README.md website/srcref/docs/api.md website/srcref/doc
 # since release-check vetted it.
 RELEASE_SHA := $(shell git rev-parse HEAD 2>/dev/null)
 # The files `make release` shows in full before any of the release's code runs here (_review-release): those that run
-# while it builds and publishes. Everything else changed since the last release is listed by name.
-RELEASE_REVIEW_PATHS := '*.gradle.kts' '*gradle.properties' gradle gradlew Makefile Dockerfile
+# while it builds and publishes, including buildSrc and build-logic, which Gradle builds and runs if they exist, and
+# .gitattributes, which changes how git checks files out. Everything else changed since the last release is listed by
+# name.
+RELEASE_REVIEW_PATHS := '*.gradle.kts' '*.gradle' '*gradle.properties' gradle gradlew buildSrc build-logic Makefile \
+	Dockerfile .gitattributes
 
 WEBSITE_DIR := website
 SITE_DIR := $(WEBSITE_DIR)/srcref
@@ -215,18 +218,33 @@ release-check: _require-final-version _check-gpg-env _check-maven-central-env  #
 # make tests is the first step to run the release's code on this machine, and publish-maven-central runs it again with
 # the signing key and Maven Central login in its environment. CI passing doesn't say who wrote that code, so this shows
 # every commit since the last release, the files they changed, and the build files in full, and asks before any of it
-# runs. The pager stops at each screenful; output that fits on one screen prints straight through.
+# runs. The pager stops at each screenful; output that fits on one screen prints straight through. It runs from the
+# release's own Makefile, so it can't vouch for that: Releasing in AGENTS.md says to check the Makefile first.
+#
+# It starts from the latest release on Maven Central, which no GitHub token can change, rather than the nearest tag,
+# which anyone who can push could plant after their commits. That release's tag must be in HEAD's history: fetch
+# refuses to move a tag this clone already has, and a tag ruleset stops anyone moving or deleting one on GitHub.
+# repo1.maven.org can be slow to list a new release, which only makes the list longer.
+#
+# Nothing the release changes can hide part of the review. Control characters, which could clear or recolor lines on
+# the terminal, are deleted; --no-use-mailmap ignores a .mailmap that renames authors; and the build files' diff ignores
+# .gitattributes (--text), which could mark them binary. It leaves out jars, whose bytes mean nothing on a terminal. The
+# only one is the Gradle wrapper's, which CI's setup-gradle checks against Gradle's published checksums.
 _review-release:
-	@git fetch -q --tags origin
-	@prev=$$(git describe --tags --abbrev=0 --exclude '$(VERSION)' 2>/dev/null) \
-		|| { echo "ERROR: no earlier release tag to compare HEAD with" >&2; exit 1; }; \
-	{ echo "Commits since $$prev:"; \
-		git --no-pager log --format='  %h %ad %an: %s' --date=short "$$prev..HEAD"; \
+	@git fetch -q --tags origin \
+		|| { echo "ERROR: git fetch failed; if it refused to update a tag, that tag was moved on GitHub" >&2; exit 1; }
+	@prev=$$(curl -fsS "$(MAVEN_CENTRAL_URL)/maven-metadata.xml" | sed -n 's:.*<release>\(.*\)</release>.*:\1:p'); \
+	echo "$$prev" | grep -Eqx '[0-9]+\.[0-9]+\.[0-9]+' \
+		|| { echo "ERROR: could not read the latest release of com.pambrose:srcref from Maven Central" >&2; exit 1; }; \
+	git merge-base --is-ancestor "refs/tags/$$prev" HEAD 2>/dev/null \
+		|| { echo "ERROR: tag $$prev, the latest release on Maven Central, isn't in HEAD's history" >&2; exit 1; }; \
+	{ echo "Commits since $$prev, the latest release on Maven Central:"; \
+		git --no-pager log --no-use-mailmap --format='  %h %ad %an <%ae>: %s' --date=short "$$prev..HEAD"; \
 		echo; echo "Files changed since $$prev:"; \
 		git --no-pager diff --stat=120 "$$prev" HEAD; \
 		echo; echo "Build files changed since $$prev, in full:"; \
-		git --no-pager diff "$$prev" HEAD -- $(RELEASE_REVIEW_PATHS); \
-	} | LESS=FRX $$(git var GIT_PAGER)
+		git --no-pager diff --text --no-ext-diff --no-textconv "$$prev" HEAD -- $(RELEASE_REVIEW_PATHS) ':(exclude)*.jar'; \
+	} | LC_ALL=C tr -d '\000-\010\013-\037\177' | LESS=FRX $$(git var GIT_PAGER)
 	@printf 'Do you recognize every commit and build change above? [y/N] ' && read -r ans && [ "$$ans" = "y" ] \
 		|| { echo "Nothing run or published."; exit 1; }
 
