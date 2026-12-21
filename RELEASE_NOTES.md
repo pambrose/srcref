@@ -2,7 +2,7 @@
 
 Full release notes for every published version, newest first. Mirrors https://github.com/pambrose/srcref/releases.
 
-## [v2.5.0](https://github.com/pambrose/srcref/releases/tag/2.5.0) — 2026-12-18
+## [v2.5.0](https://github.com/pambrose/srcref/releases/tag/2.5.0) — 2026-12-21
 
 ## What's Changed
 
@@ -12,17 +12,19 @@ Full release notes for every published version, newest first. Mirrors https://gi
 - Limit the documentation site's API reference to the library ([#103](https://github.com/pambrose/srcref/pull/103))
 - Add Prometheus metrics for permalink resolutions, regex searches, GitHub fetches, and the content cache, alongside Ktor's HTTP and the JVM's. An embedded [Prometheus Proxy](https://prometheus-proxy.com/) agent serves them in-process, so srcref opens no `/metrics` route or extra port. The agent stays off until `PROMETHEUS_PROXY` is set; `PROMETHEUS_AGENT_TOKEN`, `PROMETHEUS_PROXY_CERT`, `PROMETHEUS_PROXY_AUTHORITY`, `PROMETHEUS_METRICS_PATH`, and `PROMETHEUS_AGENT_METRICS_PATH` configure the rest ([#92](https://github.com/pambrose/srcref/pull/92), [#100](https://github.com/pambrose/srcref/pull/100))
 - Add `GET /health/agent`, which reports the agent's status (`off`, `connecting`, or `connected to <proxy>`) and always answers 200, so a lost proxy never takes srcref out of a load balancer ([#92](https://github.com/pambrose/srcref/pull/92))
+- Use Prometheus Proxy 4.11.0 for the agent. It brings in Netty 4.2.22.Final, which fixes CVE-2026-147423 (high), a denial of service in the HTTP/2 code that every gRPC connection uses, CVE-2026-147407 (high), and CVE-2026-147405 (medium). No srcref release shipped the affected versions ([#105](https://github.com/pambrose/srcref/pull/105))
 - Report "File not found" when GitHub answers 404 for the file, and fail on any other HTTP error, instead of running the regex against GitHub's error page as if it were the file ([#100](https://github.com/pambrose/srcref/pull/100))
 - Fix cache eviction, which could throw "Comparison method violates its general contract" and skip a whole eviction cycle when an entry was used while the entries were being sorted ([#100](https://github.com/pambrose/srcref/pull/100))
 - Stop handling a request when its client disconnects, instead of treating the cancellation as an input error ([#100](https://github.com/pambrose/srcref/pull/100))
 - Move the Docker base image to the `eclipse-temurin:25-jre-alpine` digest `69c2a26` ([#90](https://github.com/pambrose/srcref/pull/90)), and pass `--sun-misc-unsafe-memory-access=allow` to the image's `java`, so Netty, which the agent brings, uses `sun.misc.Unsafe` on Java 25 without a warning ([#92](https://github.com/pambrose/srcref/pull/92))
 - Work on a `develop` branch: pull requests go there, and `master` holds the last release. `make release` is cut from `develop` and ends with the new `make release-promote`, which fast-forwards `master`; a Base Branch check fails a pull request into `master` that isn't from a `hotfix/` branch; and the documentation site deploys from `master` alone ([#101](https://github.com/pambrose/srcref/pull/101))
+- Review the changes before a release runs them: `make release` lists every commit since the last release, the files they changed, and the build files in full, and asks whether you recognize all of it before it runs any of the release's code. Build the documentation site in CI with the zensical version locked in `website/uv.lock` ([#104](https://github.com/pambrose/srcref/pull/104))
 - Replace the `com.pambrose.kotlinter` and `com.pambrose.testing` convention plugins with their configuration in the Gradle build files ([#99](https://github.com/pambrose/srcref/pull/99))
 - Fix the regex guide's "Match a Comment" example, which matched nothing, and the sample in `README.md` and `llms.txt`, which named a file that doesn't exist ([#103](https://github.com/pambrose/srcref/pull/103))
 - Turn off the Security workflow's CodeQL job until CodeQL supports Kotlin 2.5 ([#96](https://github.com/pambrose/srcref/pull/96))
 - Rename `CLAUDE.md` to `AGENTS.md` ([#97](https://github.com/pambrose/srcref/pull/97))
 - Upgrade Gradle wrapper to 9.9.4 ([#97](https://github.com/pambrose/srcref/pull/97))
-- Bump dependencies: Kotlin 2.5.0, Ktor 3.6.3, common-utils 6.0.0, Logback 1.6.10, Kotest 6.3.0 ([#94](https://github.com/pambrose/srcref/pull/94), [#97](https://github.com/pambrose/srcref/pull/97), [#99](https://github.com/pambrose/srcref/pull/99))
+- Bump dependencies: Kotlin 2.5.0, Ktor 3.6.3, common-utils 6.1.0, Logback 1.6.10, Kotest 6.3.0 ([#94](https://github.com/pambrose/srcref/pull/94), [#97](https://github.com/pambrose/srcref/pull/97), [#99](https://github.com/pambrose/srcref/pull/99), [#104](https://github.com/pambrose/srcref/pull/104))
 - Bump build plugins: kotlinter 6.0.0, detekt 2.0.0-alpha.8, Dokka 2.3.1 ([#97](https://github.com/pambrose/srcref/pull/97), [#99](https://github.com/pambrose/srcref/pull/99))
 - Bump website tooling: zensical 0.1.7, zensical-ui 0.0.46, pymdown-extensions 14.0, pyyaml 6.0.5 ([#93](https://github.com/pambrose/srcref/pull/93), [#97](https://github.com/pambrose/srcref/pull/97), [#99](https://github.com/pambrose/srcref/pull/99))
 - Bump GitHub Actions: codeql-action v4.39.6, zizmor-action v0.9.2 ([#91](https://github.com/pambrose/srcref/pull/91), [#98](https://github.com/pambrose/srcref/pull/98))
