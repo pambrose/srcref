@@ -36,6 +36,13 @@ RELEASE_SHA := $(shell git rev-parse HEAD 2>/dev/null)
 # name.
 RELEASE_REVIEW_PATHS := '*.gradle.kts' '*.gradle' '*gradle.properties' gradle gradlew buildSrc build-logic Makefile \
 	Dockerfile .gitattributes
+# Prints its input with every control and format character as a visible <U+XXXX> code: escape sequences, carriage
+# returns, bidi overrides, zero-width characters, and Unicode's line and paragraph separators, which could otherwise
+# hide, move, reorder, or recolor what the review shows. A line that isn't UTF-8 shows each byte outside printable ASCII
+# as <XX> instead.
+REVIEW_ESCAPE = perl -ne 'if (utf8::decode($$_)) { \
+	s/([^\t\n\P{C}]|[\x{2028}\x{2029}])/sprintf("<U+%04X>", ord $$1)/ge; utf8::encode($$_) \
+	} else { s/([^\t\n\x20-\x7E])/sprintf("<%02X>", ord $$1)/ge } print'
 
 WEBSITE_DIR := website
 SITE_DIR := $(WEBSITE_DIR)/srcref
@@ -226,11 +233,12 @@ release-check: _require-final-version _check-gpg-env _check-maven-central-env  #
 # refuses to move a tag this clone already has, and a tag ruleset stops anyone moving or deleting one on GitHub.
 # repo1.maven.org can be slow to list a new release, which only makes the list longer.
 #
-# Nothing the release changes can hide part of the review. Control characters, which could clear or recolor lines on
-# the terminal, are deleted; --no-use-mailmap ignores a .mailmap that renames authors; and the build files' diff ignores
+# Nothing the release changes can hide part of the review. Control and format characters show as codes
+# (REVIEW_ESCAPE); --no-use-mailmap ignores a .mailmap that renames authors; and the build files' diff ignores
 # .gitattributes (--text), which could mark them binary. It leaves out jars, whose bytes mean nothing on a terminal. The
 # only one is the Gradle wrapper's, which CI's setup-gradle checks against Gradle's published checksums.
 _review-release:
+	@command -v perl >/dev/null || { echo "ERROR: the review needs perl (REVIEW_ESCAPE)" >&2; exit 1; }
 	@git fetch -q --tags origin \
 		|| { echo "ERROR: git fetch failed; if it refused to update a tag, that tag was moved on GitHub" >&2; exit 1; }
 	@prev=$$(curl -fsS "$(MAVEN_CENTRAL_URL)/maven-metadata.xml" | sed -n 's:.*<release>\(.*\)</release>.*:\1:p'); \
@@ -244,7 +252,7 @@ _review-release:
 		git --no-pager diff --stat=120 "$$prev" HEAD; \
 		echo; echo "Build files changed since $$prev, in full:"; \
 		git --no-pager diff --text --no-ext-diff --no-textconv "$$prev" HEAD -- $(RELEASE_REVIEW_PATHS) ':(exclude)*.jar'; \
-	} | LC_ALL=C tr -d '\000-\010\013-\037\177' | LESS=FRX $$(git var GIT_PAGER)
+	} | $(REVIEW_ESCAPE) | LESS=FRX $$(git var GIT_PAGER)
 	@printf 'Do you recognize every commit and build change above? [y/N] ' && read -r ans && [ "$$ans" = "y" ] \
 		|| { echo "Nothing run or published."; exit 1; }
 

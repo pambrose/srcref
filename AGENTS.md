@@ -293,8 +293,9 @@ signing key and Maven Central login in its environment, and CI passing doesn't s
 the latest version on Maven Central, which no GitHub token can change, rather than the nearest tag, which anyone who
 can push could plant after their commits; the review fails unless that version's tag is in HEAD's history. The
 repository's `Release tags` ruleset stops anyone, admins included, from moving or deleting a tag on GitHub, though
-creating one, as `gh release create` does, is allowed. The review deletes control characters, so nothing in a commit
-message or a file can hide lines on the terminal. It runs from the release's own `Makefile`, which make runs as soon as
+creating one, as `gh release create` does, is allowed. The review shows control and format characters (escape
+sequences, bidi overrides, zero-width characters) as visible codes, so nothing in a commit message or a file can hide or
+reorder lines on the terminal. It runs from the release's own `Makefile`, which make runs as soon as
 you start it, so it can't vouch for that file: before `make release`, read
 `git diff <last release> origin/develop -- Makefile`, which runs nothing. It then runs `make
 tests` and `make docker-prebuild` (every image platform, built but not pushed), and asks again before publishing,
