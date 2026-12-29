@@ -69,6 +69,8 @@ link = "https://github.com/pambrose/srcref"
 
 [project.markdown_extensions.pymdownx.snippets]
 base_path = ["../../"]
+# Fail the build if an included file or section is missing, rather than leave its code block empty
+check_paths = true
 
 [project.markdown_extensions.pymdownx.superfences]
 

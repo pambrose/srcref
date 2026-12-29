@@ -152,7 +152,7 @@ The server's are in `srcref-server/src/test/kotlin/`:
 - **SrcrefMetricsTest.kt** — Unit tests for custom srcref metrics, cache evictions, and agent helpers
 - **BugFixTests.kt** — Regression tests: ETag edge cases, daemon thread, robots.txt, occurrence validation
 - **BranchWorkflowTest.kt** — Pins the branch model (see Branches): the workflows' branches, Dependabot's target, the
-  Base Branch check, and the release's fast-forward of `master`
+  Base Branch check, the checks a release waits for, the docs site's deploy, and the release's fast-forward of `master`
 - **EndpointsTest.kt**, **CommonTest.kt**, **MainTest.kt** — Unit tests for utilities
 
 A `--tests` filter applies to both modules, so one that matches nothing passes rather than failing the build.
@@ -278,7 +278,8 @@ nothing and fails unless:
 
 - the working tree is clean, on `develop` (`RELEASE_BRANCH`), and matches `origin/develop`;
 - `origin/master` is an ancestor of HEAD, so `master` can fast-forward to the release;
-- every GitHub check run for HEAD has passed, except `published-image-scan`, which scans the last release;
+- every GitHub check run for HEAD has passed, except `published-image-scan`, which scans the last release, and those in
+  `RELEASE_REQUIRED_CHECKS` (the jobs every push runs) are all there, since a run that's still waiting lists none;
 - `CHANGELOG.md` has a `[VERSION]` section, `RELEASE_NOTES.md` a `[vVERSION]` one, and every file in
   `RELEASE_VERSION_FILES` mentions the version;
 - the version has no pre-release (`-…`) suffix, its tag (if one exists) points at HEAD, and it isn't already on
@@ -385,11 +386,16 @@ All run on `ubuntu-latest`. Tests, Documentation, and Security use Temurin JDK 1
 test task itself runs on the JDK 25 toolchain, which Gradle downloads through foojay (see Dependencies). `docs.yml`
 copies `srcref-core/build/dokka/html` into `website/srcref/site/api-docs` so the library's KDoc is published under
 `/api-docs/`. Its `build`
-job runs on both branches, and its `deploy` job on `master` alone, so the live site describes the last release. Every
-`setup-gradle` step saves Gradle's cache on `develop` and `master` pushes and only reads it on PRs; left to its default
-it would save on `master` alone, and PRs to `develop` would restore a cache as old as the last release. The site's theme
-override, `website/srcref/overrides/main.html` (set as `custom_dir` in `zensical.toml`), extends `base.html` to add the
-Context7 chat widget (`data-library="/pambrose/srcref"`) to every page.
+job runs on both branches, and its `deploy` job on `master` alone, so the live site describes the last release. Deploys
+run one at a time, and each fails unless `master` is still at the commit it built, so re-running an old run can't put an
+older site live; `gh workflow run docs.yml --ref master` deploys the current one. The build fails on a dead link or
+anchor (`--strict`) and on an included example that has moved (`check_paths` in `zensical.toml`).
+
+Every `setup-gradle` step saves Gradle's cache on `develop` and `master` pushes and only reads it on PRs; left to its
+default it would save on `master` alone, and PRs to `develop` would restore a cache as old as the last release. The
+exception is `docs.yml` on `master`, which uses no cache, since it publishes what it builds and the Tests and Security
+jobs save to the same one. The site's theme override, `website/srcref/overrides/main.html` (set as `custom_dir` in
+`zensical.toml`), extends `base.html` to add the Context7 chat widget (`data-library="/pambrose/srcref"`) to every page.
 
 The Security workflow's `image-scan` job builds the fat JAR and the image, then runs `aquasecurity/trivy-action` on
 `srcref:scan`, failing on a HIGH or CRITICAL vulnerability that has a fix, in either an Alpine package or one of the
