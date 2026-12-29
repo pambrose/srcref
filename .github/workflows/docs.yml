@@ -23,10 +23,12 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
-      # Saves the cache on develop and master only; tests.yml says why.
+      # The site is published, so its build uses no cache: setup-gradle can restore what the Tests and Security jobs
+      # saved, and the code they run could have changed it. Develop's build does without one too, so that it's the same
+      # build as master's.
       - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
         with:
-          cache-read-only: ${{ github.ref != 'refs/heads/develop' && github.ref != 'refs/heads/master' }}
+          cache-disabled: true
       - run: ./gradlew dokkaGeneratePublicationHtml
 
       # Build the Zensical site with the versions locked in website/uv.lock, as make ci does, rather than whatever PyPI
@@ -50,6 +52,12 @@ jobs:
   deploy:
     if: github.ref == 'refs/heads/master'
     needs: build
+    # GitHub Pages rejects a deploy while another is in progress, so each waits its turn. queue: max keeps all of them
+    # waiting; by default a newer one cancels the one that's waiting, and an old run's re-run could cancel the latest.
+    concurrency:
+      group: github-pages
+      cancel-in-progress: false
+      queue: max
     permissions:
       pages: write
       id-token: write # to prove to GitHub Pages which workflow the deployment comes from
@@ -58,6 +66,16 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     runs-on: ubuntu-latest
     steps:
+      # A re-run builds and deploys the commit its run first had, so an old one would put an older site live.
+      - name: Fail unless master is still at this commit
+        run: |
+          refs=$(git ls-remote "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" refs/heads/master)
+          latest=${refs%%[[:space:]]*}
+          if [ "$latest" != "$GITHUB_SHA" ]; then
+            echo "::error::Not deployed: this run built $GITHUB_SHA, but master is now at $latest. To deploy that," \
+              "run: gh workflow run docs.yml --ref master"
+            exit 1
+          fi
       - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
       - uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
         id: deployment

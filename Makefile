@@ -5,7 +5,8 @@
 	coverage-open coverage-packages coverage-clean coverage-verify check-site upgrade-site clean-site site \
 	publish-local publish-local-snapshot publish-snapshot publish-maven-central \
 	upgrade-wrapper lint detekt detekt-baseline zizmor \
-	_buildx _check-gpg-env _check-maven-central-env _require-version _require-final-version _require-gradle-version
+	_buildx _check-ci _check-gpg-env _check-maven-central-env \
+	_require-version _require-final-version _require-gradle-version
 
 VERSION := $(shell sed -n 's/^version=\(.*\)/\1/p' gradle.properties)
 GRADLE_VERSION := $(shell sed -n 's/^gradle-wrapper = "\(.*\)"/\1/p' gradle/libs.versions.toml)
@@ -189,8 +190,7 @@ docker-verify: _require-version  ## Check the published VERSION image has all PL
 	echo "$(IMAGE_NAME):$(VERSION) (and :latest) published for $(PLATFORMS)"
 
 # Publishes nothing: it fails unless this checkout is fit to publish VERSION. The local checks run first, then the
-# network ones (origin, GitHub's CI checks for HEAD, Docker Hub, Maven Central). It ignores the Security workflow's
-# published-image-scan, which scans the last release: only a new one clears what it finds.
+# network ones (origin, GitHub's CI checks for HEAD, Docker Hub, Maven Central).
 release-check: _require-final-version _check-gpg-env _check-maven-central-env  ## Fail unless this checkout is fit to publish VERSION
 	@test -z "$$(git status --porcelain)" \
 		|| { echo "ERROR: the working tree is dirty; commit or stash first" >&2; exit 1; }
@@ -214,17 +214,34 @@ release-check: _require-final-version _check-gpg-env _check-maven-central-env  #
 	@tagged=$$(git rev-parse -q --verify "refs/tags/$(VERSION)^{commit}"); \
 	[ -z "$$tagged" ] || [ "$$tagged" = "$$(git rev-parse HEAD)" ] \
 		|| { echo "ERROR: tag $(VERSION) points at another commit" >&2; exit 1; }
-	@runs=$$(gh api "repos/{owner}/{repo}/commits/$$(git rev-parse HEAD)/check-runs" --paginate \
-		--jq '.check_runs[] | "\(.status) \(.conclusion) \(.name)"') \
-		|| { echo "ERROR: could not read HEAD's CI checks from GitHub; is gh logged in?" >&2; exit 1; }; \
-	[ -n "$$runs" ] || { echo "ERROR: no CI checks have run for HEAD" >&2; exit 1; }; \
-	failed=$$(echo "$$runs" | grep -Ev '^completed (success|skipped|neutral) | published-image-scan$$' | sed 's/^/  /'); \
-	[ -z "$$failed" ] || { printf 'ERROR: CI has not passed for HEAD:\n%s\n' "$$failed" >&2; exit 1; }
+	@$(MAKE) --no-print-directory _check-ci
 	@! docker buildx imagetools inspect $(IMAGE_NAME):$(VERSION) >/dev/null 2>&1 \
 		|| { echo "ERROR: $(IMAGE_NAME):$(VERSION) is already on Docker Hub; bump the version" >&2; exit 1; }
 	@! curl -fsI "$(MAVEN_CENTRAL_URL)/$(VERSION)/srcref-$(VERSION).pom" >/dev/null 2>&1 \
 		|| { echo "ERROR: com.pambrose:srcref:$(VERSION) is already on Maven Central; bump the version" >&2; exit 1; }
 	@echo "Ready to release $(VERSION) from $$(git rev-parse --short HEAD)"
+
+# Fails unless every check on HEAD has passed and every workflow run on it has finished, among them a passing push run
+# of each workflow that pushes trigger. The checks aren't enough: GitHub lists one only once its job has started, and a
+# Security run can wait for an earlier one, so all of those listed can have passed before the image scan begins. It
+# ignores the Security workflow's published-image-scan, which scans the last release: only a new one clears what it
+# finds.
+_check-ci:
+	@head=$$(git rev-parse HEAD); \
+	checks=$$(gh api "repos/{owner}/{repo}/commits/$$head/check-runs" --paginate \
+		--jq '.check_runs[] | "\(.status) \(.conclusion) \(.name)"') \
+		&& runs=$$(gh api "repos/{owner}/{repo}/actions/runs?head_sha=$$head" --paginate \
+			--jq '.workflow_runs[] | "\(.status) \(.conclusion) \(.event) \(.path)"') \
+		|| { echo "ERROR: could not read HEAD's CI checks from GitHub; is gh logged in?" >&2; exit 1; }; \
+	[ -n "$$checks" ] || { echo "ERROR: no CI checks have run for HEAD" >&2; exit 1; }; \
+	failed=$$(echo "$$checks" | grep -Ev '^completed (success|skipped|neutral) | published-image-scan$$' \
+		| sed 's/^/  /'); \
+	[ -z "$$failed" ] || { printf 'ERROR: CI has not passed for HEAD:\n%s\n' "$$failed" >&2; exit 1; }; \
+	unfinished=$$(echo "$$runs" | grep -v '^completed ' | sed 's/^/  /'; \
+		for workflow in $$(grep -l '^  push:' .github/workflows/*.yml); do \
+			echo "$$runs" | grep -qx "completed success push $$workflow" || echo "  no passing push run of $$workflow"; \
+		done); \
+	[ -z "$$unfinished" ] || { printf 'ERROR: CI has not finished for HEAD:\n%s\n' "$$unfinished" >&2; exit 1; }
 
 # make tests is the first step to run the release's code on this machine, and publish-maven-central runs it again with
 # the signing key and Maven Central login in its environment. CI passing doesn't say who wrote that code, so this shows
