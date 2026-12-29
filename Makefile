@@ -28,10 +28,6 @@ MAVEN_CENTRAL_URL := https://repo1.maven.org/maven2/com/pambrose/srcref
 # The files "Version Management" in AGENTS.md bumps to the new version; release-check fails if one doesn't mention
 # VERSION. Keep the two lists in step.
 RELEASE_VERSION_FILES := README.md website/srcref/docs/api.md website/srcref/docs/getting-started.md
-# The jobs every push to develop or master runs, which release-check requires by name. GitHub lists a check only once
-# its job has started, and one push's Security run waits for the last push's, so a missing scan would otherwise go
-# unnoticed. BranchWorkflowTest fails if a workflow has such a job that isn't here.
-RELEASE_REQUIRED_CHECKS := test build image-scan java-version zizmor
 # HEAD when make started. `release` passes it on to `_confirm-release`, which publishes nothing if HEAD has moved
 # since release-check vetted it.
 RELEASE_SHA := $(shell git rev-parse HEAD 2>/dev/null)
@@ -140,7 +136,7 @@ ci:  ## Run the CI workflows' build steps locally (tests, docs site, zizmor), wi
 	./gradlew --rerun-tasks check koverXmlReport
 	# docs.yml
 	./gradlew dokkaGeneratePublicationHtml
-	cd $(SITE_DIR) && uv run zensical build --clean --strict
+	cd $(SITE_DIR) && uv run zensical build --clean
 	cp -r srcref-core/build/dokka/html $(SITE_DIR)/site/api-docs
 	# zizmor.yml
 	$(MAKE) zizmor
@@ -225,18 +221,27 @@ release-check: _require-final-version _check-gpg-env _check-maven-central-env  #
 		|| { echo "ERROR: com.pambrose:srcref:$(VERSION) is already on Maven Central; bump the version" >&2; exit 1; }
 	@echo "Ready to release $(VERSION) from $$(git rev-parse --short HEAD)"
 
-# Fails unless every check GitHub lists for HEAD has passed and RELEASE_REQUIRED_CHECKS are all among them. It ignores
-# the Security workflow's published-image-scan, which scans the last release: only a new one clears what it finds.
+# Fails unless every check on HEAD has passed and every workflow run on it has finished, among them a passing push run
+# of each workflow that pushes trigger. The checks aren't enough: GitHub lists one only once its job has started, and a
+# Security run can wait for an earlier one, so all of those listed can have passed before the image scan begins. It
+# ignores the Security workflow's published-image-scan, which scans the last release: only a new one clears what it
+# finds.
 _check-ci:
-	@runs=$$(gh api "repos/{owner}/{repo}/commits/$$(git rev-parse HEAD)/check-runs" --paginate \
+	@head=$$(git rev-parse HEAD); \
+	checks=$$(gh api "repos/{owner}/{repo}/commits/$$head/check-runs" --paginate \
 		--jq '.check_runs[] | "\(.status) \(.conclusion) \(.name)"') \
+		&& runs=$$(gh api "repos/{owner}/{repo}/actions/runs?head_sha=$$head" --paginate \
+			--jq '.workflow_runs[] | "\(.status) \(.conclusion) \(.event) \(.path)"') \
 		|| { echo "ERROR: could not read HEAD's CI checks from GitHub; is gh logged in?" >&2; exit 1; }; \
-	[ -n "$$runs" ] || { echo "ERROR: no CI checks have run for HEAD" >&2; exit 1; }; \
-	failed=$$(echo "$$runs" | grep -Ev '^completed (success|skipped|neutral) | published-image-scan$$' | sed 's/^/  /'); \
+	[ -n "$$checks" ] || { echo "ERROR: no CI checks have run for HEAD" >&2; exit 1; }; \
+	failed=$$(echo "$$checks" | grep -Ev '^completed (success|skipped|neutral) | published-image-scan$$' \
+		| sed 's/^/  /'); \
 	[ -z "$$failed" ] || { printf 'ERROR: CI has not passed for HEAD:\n%s\n' "$$failed" >&2; exit 1; }; \
-	missing=$$(for check in $(RELEASE_REQUIRED_CHECKS); do \
-		echo "$$runs" | grep -qx "completed success $$check" || echo "  $$check"; done); \
-	[ -z "$$missing" ] || { printf 'ERROR: these CI checks have not run for HEAD:\n%s\n' "$$missing" >&2; exit 1; }
+	unfinished=$$(echo "$$runs" | grep -v '^completed ' | sed 's/^/  /'; \
+		for workflow in $$(grep -l '^  push:' .github/workflows/*.yml); do \
+			echo "$$runs" | grep -qx "completed success push $$workflow" || echo "  no passing push run of $$workflow"; \
+		done); \
+	[ -z "$$unfinished" ] || { printf 'ERROR: CI has not finished for HEAD:\n%s\n' "$$unfinished" >&2; exit 1; }
 
 # make tests is the first step to run the release's code on this machine, and publish-maven-central runs it again with
 # the signing key and Maven Central login in its environment. CI passing doesn't say who wrote that code, so this shows

@@ -23,25 +23,22 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
-      # Saves the cache on develop only; tests.yml says why. The master build is the one that's published, so it uses no
-      # cache: setup-gradle can restore what the Tests and Security jobs saved, and the code they run could have changed
-      # it.
+      # The site is published, so its build uses no cache: setup-gradle can restore what the Tests and Security jobs
+      # saved, and the code they run could have changed it. Develop's build does without one too, so that it's the same
+      # build as master's.
       - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
         with:
-          cache-read-only: ${{ github.ref != 'refs/heads/develop' && github.ref != 'refs/heads/master' }}
-          cache-disabled: ${{ github.ref == 'refs/heads/master' }}
+          cache-disabled: true
       - run: ./gradlew dokkaGeneratePublicationHtml
 
       # Build the Zensical site with the versions locked in website/uv.lock, as make ci does, rather than whatever PyPI
       # has that day. --locked fails the build if uv.lock is out of step with pyproject.toml instead of re-resolving it.
       # uv installs the Python in website/.python-version. The few packages download in seconds, so there's no cache.
-      # --strict fails the build on a dead link or anchor, which otherwise only prints a warning; check_paths in
-      # zensical.toml does the same for an included example that has moved.
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           working-directory: website
           enable-cache: false
-      - run: uv run --locked zensical build --clean --strict
+      - run: uv run --locked zensical build --clean
         working-directory: website/srcref
 
       # Copy kdocs into the site output
@@ -58,7 +55,7 @@ jobs:
     # GitHub Pages rejects a deploy while another is in progress, so each waits its turn. queue: max keeps all of them
     # waiting; by default a newer one cancels the one that's waiting, and an old run's re-run could cancel the latest.
     concurrency:
-      group: ${{ github.workflow }}-${{ github.ref }}
+      group: github-pages
       cancel-in-progress: false
       queue: max
     permissions:

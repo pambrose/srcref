@@ -18,7 +18,6 @@ package com.pambrose.srcref.ci
 
 import io.kotest.assertions.withClue
 import io.kotest.core.spec.style.StringSpec
-import io.kotest.core.test.TestScope
 import io.kotest.engine.spec.tempdir
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContain
@@ -75,9 +74,7 @@ class BranchWorkflowTest : StringSpec() {
     // the deploy stops it. Its script runs here as the workflow runs it, against a repository made for the test.
     "the docs site should deploy only the commit master is at" {
       val deploy = WORKFLOWS.resolve("docs.yml").readText().substringAfter("\n  deploy:\n")
-      val beforeDeploy = deploy.substringBefore("uses: actions/deploy-pages@")
-      beforeDeploy shouldContain "        run: |\n"
-      val script = beforeDeploy.substringAfter("        run: |\n").substringBefore("\n      - ").trimIndent()
+      val script = script(deploy.substringBefore("uses: actions/deploy-pages@"))
 
       val server = tempdir()
       val repo = server.resolve("srcref")
@@ -105,7 +102,7 @@ class BranchWorkflowTest : StringSpec() {
 
     // setup-gradle saves its cache on the default branch alone unless told otherwise, so pull requests to develop would
     // restore one as old as the last release.
-    "every setup-gradle step should save its cache on develop and master, but for the published docs build" {
+    "every setup-gradle step but the docs build's should save its cache on develop and master" {
       val steps =
         workflows().flatMap { file ->
           file.readText().split("uses: gradle/actions/setup-gradle@").drop(1).map { step ->
@@ -113,10 +110,11 @@ class BranchWorkflowTest : StringSpec() {
           }
         }
       steps.map { (name, _) -> name }.toSet() shouldBe setOf("docs.yml", "security.yml", "tests.yml")
-      steps.filterNot { (_, lines) -> CACHE_READ_ONLY in lines }.map { (name, _) -> name }.shouldBeEmpty()
 
-      // The docs build on master is the one that's published, so it takes nothing from a cache other jobs save to.
-      steps.filter { (_, lines) -> CACHE_DISABLED_ON_MASTER in lines }.map { (name, _) -> name } shouldBe ["docs.yml"]
+      // The docs build is published, so it takes nothing from a cache that the Tests and Security jobs save to.
+      val (docs, others) = steps.partition { (name, _) -> name == "docs.yml" }
+      docs.filterNot { (_, lines) -> "cache-disabled: true" in lines }.shouldBeEmpty()
+      others.filterNot { (_, lines) -> CACHE_READ_ONLY in lines }.map { (name, _) -> name }.shouldBeEmpty()
     }
 
     // Dependabot's version updates go where pull requests go. Its security updates ignore target-branch and always open
@@ -134,7 +132,7 @@ class BranchWorkflowTest : StringSpec() {
     "the Base Branch check should let only a hotfix branch's pull request into master" {
       val workflow = WORKFLOWS.resolve("base-branch.yml").readText()
       workflow shouldContain "types: [opened, reopened, synchronize, edited]"
-      val script = workflow.substringAfter("        run: |\n").trimIndent()
+      val script = script(workflow)
       withClue("the branch names are read from the environment, never expanded into the script") {
         script shouldNotContain "\${{"
       }
@@ -151,45 +149,67 @@ class BranchWorkflowTest : StringSpec() {
         Triple(MASTER, "fix/hotfix/cache-crash", false),
       ].forEach { (base, head, passes) ->
         withClue("a pull request from $head into $base") {
-          passesBaseBranch(script, base, head) shouldBe passes
+          succeeds(script, mapOf("BASE_REF" to base, "HEAD_REF" to head)) shouldBe passes
         }
       }
     }
 
-    // GitHub lists a check only once its job has started, so release-check has to name the ones it waits for: the image
-    // scan of one push waits for the last push's, and until it starts, everything listed can have passed. A job counts
-    // here if every push runs it, so a new or renamed one that release-check doesn't name fails this.
-    "a release should wait for every check a push runs" {
-      val checks =
-        workflows().map { it.readLines() }.filter { "push" in triggers(it) }.flatMap { unconditionalJobs(it) }
-      checks shouldContainAll ["build", "image-scan", "test", "zizmor"]
-      val passed = checks.map { "completed success $it" }
+    // GitHub lists a check only once its job has started, and one push's image scan waits for the last push's, so every
+    // check listed can have passed before it starts. The waiting run is listed, so release-check reads the runs too.
+    // Its recipe runs here with a gh that lists the checks and runs each case gives it.
+    "a release should wait for every workflow run on its commit" {
+      val bin = tempdir()
+      bin.resolve("gh").apply {
+        writeText(
+          """
+          #!/bin/sh
+          case "$2" in */actions/runs*) printenv RUNS ;; *) printenv CHECKS ;; esac
+          """.trimIndent(),
+        )
+        setExecutable(true)
+      }
+      val path = "$bin${File.pathSeparator}${System.getenv("PATH")}"
 
-      passesReleaseCheck(passed) shouldBe true
-      checks.forEach { check ->
-        withClue("without $check") {
-          passesReleaseCheck(passed - "completed success $check") shouldBe false
+      fun passes(
+        checks: List<String>,
+        runs: List<String>,
+      ): Boolean =
+        succeeds(
+          "make --no-print-directory _check-ci",
+          mapOf("PATH" to path, "CHECKS" to checks.joinToString("\n"), "RUNS" to runs.joinToString("\n")),
+        )
+
+      val checks = ["completed success test", "completed success image-scan", "completed skipped codeql"]
+      val runs = workflows().filter { "push" in triggers(it.readLines()) }.map { "completed success push $it" }
+      runs shouldContain "completed success push .github/workflows/security.yml"
+
+      passes(checks, runs) shouldBe true
+      passes([], runs) shouldBe false
+      runs.forEach { run ->
+        withClue("without $run") {
+          passes(checks, runs - run) shouldBe false
         }
       }
-      // Each case is another check run on the commit, and whether the release can go ahead.
+      // Each case is another check on the commit, and whether the release can go ahead.
       [
-        "completed skipped codeql" to true,
         "completed failure published-image-scan" to true,
-        "in_progress null published-image-scan" to true,
         "completed failure image-scan-upload" to false,
         "completed cancelled deploy" to false,
-        "in_progress null image-scan" to false,
-        "queued null coverage" to false,
-      ].forEach { (run, passes) ->
-        withClue("with $run") {
-          passesReleaseCheck(passed + run) shouldBe passes
+        "in_progress null coverage" to false,
+      ].forEach { (check, passes) ->
+        withClue("with the check $check") {
+          passes(checks + check, runs) shouldBe passes
         }
       }
-      withClue("a skipped image scan scanned nothing") {
-        passesReleaseCheck(passed - "completed success image-scan" + "completed skipped image-scan") shouldBe false
-      }
-      withClue("no checks at all") {
-        passesReleaseCheck([]) shouldBe false
+      // Each case is another workflow run on the commit, such as a scan of a develop that hasn't changed for days.
+      [
+        "completed failure workflow_dispatch .github/workflows/security.yml" to true,
+        "pending null workflow_dispatch .github/workflows/security.yml" to false,
+        "in_progress null workflow_dispatch .github/workflows/security.yml" to false,
+      ].forEach { (run, passes) ->
+        withClue("with the run $run") {
+          passes(checks, runs + run) shouldBe passes
+        }
       }
     }
 
@@ -229,32 +249,6 @@ class BranchWorkflowTest : StringSpec() {
     return triggers
   }
 
-  // The jobs in a workflow that run whenever it does: those with no if: and no needs:
-  private fun unconditionalJobs(workflow: List<String>): List<String> {
-    val conditional = mutableMapOf<String, Boolean>()
-    var job = ""
-    workflow.dropWhile { it != "jobs:" }.drop(1).forEach { line ->
-      JOB.matchEntire(line)?.let { match ->
-        job = match.groupValues[1]
-        conditional[job] = false
-      }
-      if (line.startsWith("    if:") || line.startsWith("    needs:")) conditional[job] = true
-    }
-    return conditional.filterValues { !it }.keys.toList()
-  }
-
-  // Runs release-check's look at HEAD's checks, with a gh that lists these: each a status, a conclusion, and a name
-  private fun TestScope.passesReleaseCheck(runs: List<String>): Boolean {
-    val bin = tempdir()
-    bin.resolve("runs").writeText(runs.joinToString("") { "$it\n" })
-    bin.resolve("gh").apply {
-      writeText("#!/bin/sh\ncat '$bin/runs'\n")
-      setExecutable(true)
-    }
-    val path = "$bin${File.pathSeparator}${System.getenv("PATH")}"
-    return succeeds("make --no-print-directory _check-ci", mapOf("PATH" to path))
-  }
-
   // A make target's recipe: its tab-indented lines, without the tabs
   private fun recipe(target: String): List<String> =
     File("Makefile")
@@ -264,11 +258,11 @@ class BranchWorkflowTest : StringSpec() {
       .takeWhile { it.startsWith("\t") }
       .map { it.trim() }
 
-  private fun passesBaseBranch(
-    script: String,
-    base: String,
-    head: String,
-  ): Boolean = succeeds(script, mapOf("BASE_REF" to base, "HEAD_REF" to head))
+  // The script of the first step in a workflow's text that has one
+  private fun script(steps: String): String {
+    steps shouldContain RUN
+    return steps.substringAfter(RUN).substringBefore("\n      - ").trimIndent()
+  }
 
   // Whether a script passes, run as a workflow runs it: with bash -e, and its inputs in the environment
   private fun succeeds(
@@ -300,7 +294,7 @@ class BranchWorkflowTest : StringSpec() {
     private const val ON_MASTER = "github.ref == 'refs/heads/master'"
     private const val CACHE_READ_ONLY =
       "cache-read-only: \${{ github.ref != 'refs/heads/develop' && github.ref != 'refs/heads/master' }}"
-    private const val CACHE_DISABLED_ON_MASTER = "cache-disabled: \${{ $ON_MASTER }}"
+    private const val RUN = "        run: |\n"
     private const val SCRIPT_TIMEOUT_SECS = 10L
 
     // So the test's commits need no identity, signature, or hook from the machine's git config
@@ -311,7 +305,6 @@ class BranchWorkflowTest : StringSpec() {
 
     private val BRANCH_EVENTS = setOf("push", "pull_request", "pull_request_target")
     private val EVENT = Regex("""^ {2}([a-z_]+):.*""")
-    private val JOB = Regex("""^ {2}([a-z-]+):$""")
     private val BRANCHES = Regex("""^ {4}branches: \[(.*)]\s*""")
   }
 }

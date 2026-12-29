@@ -3,6 +3,8 @@ site_name = "srcref"
 site_description = "Dynamic line-specific GitHub permalinks using regex patterns"
 site_author = "Paul Ambrose"
 site_url = "https://pambrose.github.io/srcref/"
+# Fail the build on a dead link or anchor, rather than print a warning
+strict = true
 
 copyright = """
 Copyright &copy; 2026 Paul Ambrose
