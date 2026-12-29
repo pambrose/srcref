@@ -278,7 +278,7 @@ nothing and fails unless:
 
 - the working tree is clean, on `develop` (`RELEASE_BRANCH`), and matches `origin/develop`;
 - `origin/master` is an ancestor of HEAD, so `master` can fast-forward to the release;
-- every GitHub check run for HEAD has passed;
+- every GitHub check run for HEAD has passed, except `published-image-scan`, which scans the last release;
 - `CHANGELOG.md` has a `[VERSION]` section, `RELEASE_NOTES.md` a `[vVERSION]` one, and every file in
   `RELEASE_VERSION_FILES` mentions the version;
 - the version has no pre-release (`-…`) suffix, its tag (if one exists) points at HEAD, and it isn't already on
@@ -378,7 +378,7 @@ Six GitHub Actions workflows in `.github/workflows/`:
 | `docs.yml` (Documentation)          | Push to `develop`/`master`, `workflow_dispatch`                           | Builds Dokka KDoc + the Zensical site; on `master`, deploys both to GitHub Pages    |
 | `base-branch.yml` (Base Branch)     | Pull request into `develop`/`master`                                      | Fails a PR into `master` that isn't from a `hotfix/` branch (see Branches)          |
 | `zizmor.yml` (zizmor)               | Push to `develop`/`master`, any pull request, `workflow_dispatch`         | Audits workflows and `dependabot.yml` with zizmor, uploads to code scanning         |
-| `security.yml` (Security)           | Push to `develop`/`master`, any pull request, weekly, `workflow_dispatch` | Trivy scans the Docker image; CodeQL (off for now) analyzes the Kotlin code         |
+| `security.yml` (Security)           | Push to `develop`/`master`, any pull request, weekly, `workflow_dispatch` | Trivy scans the new and published images; checks the Java version; CodeQL (off)     |
 | `cache-cleanup.yml` (Cache Cleanup) | Weekly, after Security; `workflow_dispatch`                               | Deletes `develop`'s and `master`'s old Trivy database caches and closed PRs' caches |
 
 All run on `ubuntu-latest`. Tests, Documentation, and Security use Temurin JDK 17 and `gradle/actions/setup-gradle`; the
@@ -391,28 +391,36 @@ it would save on `master` alone, and PRs to `develop` would restore a cache as o
 override, `website/srcref/overrides/main.html` (set as `custom_dir` in `zensical.toml`), extends `base.html` to add the
 Context7 chat widget (`data-library="/pambrose/srcref"`) to every page.
 
-The Security workflow's `image-scan` job builds the fat JAR and the image (`srcref:scan`), then runs
-`aquasecurity/trivy-action` on it, failing on a HIGH or CRITICAL vulnerability that has a fix, in either the Temurin
-base layer or a library in the fat JAR. It runs weekly as well as on changes, since a newly published CVE can affect
-code that hasn't changed; a schedule runs on the default branch, so that one scans `master`. On `develop` and `master`
-it also writes the HIGH and CRITICAL findings, unfixed ones included, as SARIF, which the `image-scan-upload` job
-uploads to code scanning; PRs and manual runs on other branches only print the table. `image-scan` builds the branch's
-code, so it holds no token that writes anything, and `image-scan-upload`, which holds `security-events: write`, runs
-none of that code. The `codeql` job compiles with Gradle's caches and daemon off
-and the Kotlin compiler in-process, so CodeQL sees every source file; it is skipped on fork and Dependabot PRs. The
-`codeql` job is currently turned off (`if: false && …`) because CodeQL 2.27.6 supports only Kotlin below 2.4.30 and
-fails the compile on Kotlin 2.5. Turn it back on, by removing the `false &&`, once a codeql-action bump brings a CodeQL
-bundle that supports Kotlin 2.5, and split its upload into its own job as `image-scan`'s is (its comment says how),
-since it compiles the branch's code while holding `security-events: write`. Because `make release-check` requires
-every check run on HEAD to pass, a failing scan
-blocks a release until it is fixed. The weekly run doesn't scan `develop`, so if its last push is more than a few days
-old, scan it again before a release: `gh workflow run security.yml --ref develop`. `make docker-scan` is the local
-check: it builds the same image as `srcref:local` and scans it with Docker Scout rather than Trivy, so the two can
-report different results. trivy-action caches about 1 GB of vulnerability database under a new `cache-trivy-YYYY-MM-DD`
-key each day it scans, and a PR that scans saves its own copy under its PR ref, where only that PR can read it. Each
-Monday, after the Security run, `cache-cleanup.yml` deletes every Trivy database but the newest on each of `develop` and
-`master`, and every cache (Trivy and Gradle) of a closed PR, so they don't push the branches' Gradle caches out of
-GitHub's 10 GB limit.
+The Security workflow's `image-scan` job builds the fat JAR and the image, then runs `aquasecurity/trivy-action` on
+`srcref:scan`, failing on a HIGH or CRITICAL vulnerability that has a fix, in either an Alpine package or one of the
+server's libraries. `srcref:scan` is the image plus a layer of those libraries as separate JARs (`installDist`), since
+Trivy can't name most of them inside the fat JAR. The job runs weekly as well as on changes, since a newly published CVE
+can affect code that hasn't changed; a schedule runs on the default branch, so that one scans `master`. On `develop` and
+`master` it also writes the HIGH and CRITICAL findings, unfixed ones included, as SARIF, which the `image-scan-upload`
+job uploads to code scanning; PRs and manual runs on other branches only print the table. `image-scan` builds the
+branch's code, so it holds no token that writes anything, and `image-scan-upload`, which holds `security-events: write`,
+runs none of that code.
+
+Two more jobs cover what that scan can't see. `java-version` fails when the `Dockerfile`'s base image tag has moved to
+another Java version than the digest it pins, since Trivy doesn't recognize Temurin's JRE; pin the digest its error
+names rather than wait out Dependabot's cooldown. `published-image-scan` runs weekly and on manual runs, and scans
+`pambrose/srcref:latest`, the image people run: `image-scan` builds a new one, whose `apk upgrade` has just installed
+every fix. If it fails, cut a release.
+
+The `codeql` job compiles with Gradle's caches and daemon off and the Kotlin compiler in-process, so CodeQL sees every
+source file; it is skipped on fork and Dependabot PRs. The `codeql` job is currently turned off (`if: false && …`)
+because CodeQL 2.27.6 supports only Kotlin below 2.4.30 and fails the compile on Kotlin 2.5. Turn it back on, by
+removing the `false &&`, once a codeql-action bump brings a CodeQL bundle that supports Kotlin 2.5, and split its upload
+into its own job as `image-scan`'s is (its comment says how), since it compiles the branch's code while holding
+`security-events: write`. Because `make release-check` requires every check run on HEAD but `published-image-scan` to
+pass, a failing scan blocks a release until it is fixed. The weekly run doesn't scan `develop`, so if its last push is
+more than a few days old, scan it again before a release: `gh workflow run security.yml --ref develop`. `make
+docker-scan` is the local check: it builds the same image as `srcref:local` and scans it with Docker Scout rather than
+Trivy, so the two can report different results. trivy-action caches about 1 GB of vulnerability database under a new
+`cache-trivy-YYYY-MM-DD` key each day it scans, and a PR that scans saves its own copy under its PR ref, where only that
+PR can read it. Each Monday, after the Security run, `cache-cleanup.yml` deletes every Trivy database but the newest on
+each of `develop` and `master`, and every cache (Trivy and Gradle) of a closed PR, so they don't push the branches'
+Gradle caches out of GitHub's 10 GB limit.
 
 `make ci` runs the build steps of the Tests, Documentation, and zizmor workflows locally, one after another, on the
 working tree (uncommitted changes included): `./gradlew --rerun-tasks check koverXmlReport`, the Dokka + Zensical site

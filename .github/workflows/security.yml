@@ -1,12 +1,13 @@
 name: Security
 
-# Scans for known vulnerabilities. Trivy scans the Docker image (the Temurin base layer and every library in the fat
-# JAR) and fails on a HIGH or CRITICAL vulnerability that has a fix; CodeQL analyzes the Kotlin code. Runs weekly as
-# well as on changes, since a newly published CVE can affect code that hasn't changed. A schedule runs on the default
-# branch, so the weekly run scans master, the last release. Findings from develop, master, and the weekly run go to the
-# repository's code scanning alerts. No untrusted event payloads are referenced. The job that builds the branch's code
-# can't write anything: a build dependency, or a branch pushed with a token that can't change workflows, could otherwise
-# use its token to dismiss alerts. A separate job that runs none of that code uploads the findings.
+# Scans for known vulnerabilities. Trivy scans the Docker image (Alpine's packages and the server's libraries) and fails
+# on a HIGH or CRITICAL vulnerability that has a fix; java-version covers the JRE, which Trivy can't see; CodeQL
+# analyzes the Kotlin code. Runs weekly as well as on changes, since a newly published CVE can affect code that hasn't
+# changed. A schedule runs on the default branch, so the weekly run scans an image built from master, the last release,
+# and published-image-scan scans the one on Docker Hub. image-scan's findings from develop, master, and the weekly run
+# go to the repository's code scanning alerts. No untrusted event payloads are referenced. The job that builds the
+# branch's code can't write anything: a build dependency, or a branch pushed with a token that can't change workflows,
+# could otherwise use its token to dismiss alerts. A separate job that runs none of that code uploads the findings.
 on:
   push:
     branches: [develop, master]
@@ -41,11 +42,19 @@ jobs:
         with:
           cache-read-only: ${{ github.ref != 'refs/heads/develop' && github.ref != 'refs/heads/master' }}
 
+      # In the fat JAR, Trivy can name only the libraries that come with a pom.properties file, which leaves out most of
+      # them, Ktor, gRPC, and Kotlin included. It names a separate JAR by its checksum, so the image it scans is the
+      # Dockerfile's plus a layer of the same libraries as separate JARs. A library it can name both ways is listed
+      # twice.
       - name: Build the fat JAR and the image
         id: image
         run: |
-          ./gradlew buildFatJar
-          docker build -t srcref:scan .
+          ./gradlew buildFatJar installDist
+          docker build -t srcref:image .
+          docker build -t srcref:scan -f - srcref-server/build/install/srcref/lib <<'EOF'
+          FROM srcref:image
+          COPY *.jar /scan/lib/
+          EOF
 
       - name: Fail on a fixable HIGH or CRITICAL vulnerability
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
@@ -123,6 +132,58 @@ jobs:
         with:
           sarif_file: ${{ runner.temp }}/trivy-srcref/trivy-srcref.sarif
           category: trivy-srcref
+
+  # Trivy can't check the JRE: the Temurin image installs it from a tarball, which Trivy doesn't recognize. So this
+  # compares the Java version of the digest the Dockerfile pins with the one its tag has now, and fails if the tag has
+  # moved on, since most Java updates fix vulnerabilities. It compares with the tag, not Temurin's latest release, so it
+  # fails only when there is a newer image to move to.
+  java-version:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Fail if the base image's tag has another Java version
+        run: |
+          java_version() {
+            docker buildx imagetools inspect "$1" --format '{{json .Image}}' |
+              jq -er '[.[].config.Env[] | select(startswith("JAVA_VERSION=")) | ltrimstr("JAVA_VERSION=")] |
+                unique | join(" ") | select(. != "")'
+          }
+          image=$(sed -n 's/^FROM \([^ ]*\).*/\1/p' Dockerfile)
+          tag=${image%@*}
+          pinned=$(java_version "$image")
+          current=$(java_version "$tag")
+          echo "Pinned: $pinned"
+          echo "$tag: $current"
+          if [ "$pinned" != "$current" ]; then
+            digest=$(docker buildx imagetools inspect "$tag" --format '{{.Manifest.Digest}}')
+            echo "::error file=Dockerfile::The Dockerfile pins $pinned, but $tag now has $current; pin $digest"
+            exit 1
+          fi
+
+  # image-scan builds a new image, whose `apk upgrade` has just installed every fix there is, so it says nothing about
+  # the image people run. This scans that one, weekly and on manual runs. Only a new release clears what it finds, so
+  # `make release-check` ignores this job, by name.
+  published-image-scan:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Fail on a fixable HIGH or CRITICAL vulnerability in the published image
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: pambrose/srcref:latest
+          scanners: vuln
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: '1'
+          format: table
 
   codeql:
     # Off until CodeQL supports Kotlin 2.5: CodeQL 2.27.6 fails the compile with "Kotlin version 2.5.0 is too recent.
