@@ -55,8 +55,11 @@ jobs:
         with:
           name: coverage-report
           path: build/reports/kover
+      # The CLI's version is fixed, since this job can get a token and the action otherwise downloads the latest.
+      # Dependabot bumps only the action, so bump this by hand (github.com/codecov/codecov-cli/releases).
       - uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
+          version: v11.4.0
           files: build/reports/kover/report.xml
           use_oidc: true
           fail_ci_if_error: false

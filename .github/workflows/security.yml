@@ -69,7 +69,7 @@ jobs:
       # Only develop's and master's findings go to code scanning (image-scan-upload); pull requests and manual runs on
       # other branches only print the table above. The upload keeps HIGH and CRITICAL findings that have no fix yet, so
       # they stay visible. trivy-action drops the severity filter for SARIF output unless limit-severities-for-sarif is
-      # set.
+      # set. The step above has installed Trivy and its databases, about 1 GB, so this one doesn't fetch them again.
       - name: Write the findings as SARIF
         id: sarif
         if: >-
@@ -81,6 +81,8 @@ jobs:
           scanners: vuln
           severity: HIGH,CRITICAL
           limit-severities-for-sarif: true
+          cache: 'false'
+          skip-setup-trivy: 'true'
           format: sarif
           output: trivy-srcref.sarif
 
@@ -186,9 +188,9 @@ jobs:
           format: table
 
   codeql:
-    # Off until CodeQL supports Kotlin 2.5: CodeQL 2.27.6 fails the compile with "Kotlin version 2.5.0 is too recent.
-    # CodeQL currently supports versions below 2.4.30". Remove the leading `false &&` to turn it back on once a
-    # codeql-action bump brings a CodeQL bundle that supports Kotlin 2.5.
+    # Off until CodeQL supports Kotlin 2.5: it fails the compile with "Kotlin version 2.5.0 is too recent. CodeQL
+    # currently supports versions below 2.4.30", as of CodeQL 2.27.7. Remove the leading `false &&` to turn it back on
+    # once a codeql-action bump brings a CodeQL bundle that supports Kotlin 2.5.
     # Uploading results needs a token that fork and Dependabot pull requests lack; Dependabot changes only
     # dependencies, which the image scan covers. Before turning it on, split it as image-scan is: this job compiles the
     # branch's code while holding security-events: write. analyze can write the SARIF without uploading it (upload:
