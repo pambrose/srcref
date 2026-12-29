@@ -364,7 +364,9 @@ pinned by digest; its Java version must match `jre` in `libs.versions.toml`. Dep
 publishes the Docker image or deploys the app.
 
 The Dockerfile runs `apk upgrade` on the base image, so Alpine's security fixes reach the image before Temurin rebuilds
-the tag; the Alpine packages therefore follow the build date rather than the digest.
+the tag; the Alpine packages therefore follow the build date rather than the digest. `make docker-prebuild` builds with
+`--no-cache` so that a release gets that day's packages, not a layer the local builder kept from an earlier build;
+`make docker-push` leaves the flag out, so it ships the layers `docker-prebuild` just made.
 
 ## Continuous Integration
 
@@ -435,7 +437,9 @@ uses one by tag fails. The default `GITHUB_TOKEN` is read-only and can't approve
 `permissions:` block can only read. A job that runs the branch's code (Gradle, the tests) holds no secret and no write
 or `id-token` permission: an upload that needs one goes in a separate job, which downloads the first job's artifact and
 runs nothing from the branch (`coverage` in `tests.yml`, `image-scan-upload` in `security.yml`). That stops a build
-dependency, or a branch pushed with a token that can't change workflows, from using it.
+dependency, or a branch pushed with a token that can't change workflows, from using it. The second job doesn't trust the
+artifact either: it never unpacks it over the checkout's root, where it could replace `.git`, and `image-scan-upload`
+checks that the report is Trivy's alone before uploading it.
 
 Notes:
 
