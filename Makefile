@@ -166,9 +166,12 @@ docker-scan: fatjar  ## Build the image locally as srcref:local, then list its C
 	docker scout cves $(LOCAL_IMAGE)
 
 # Builds every platform into the buildx builder's cache and pushes nothing, so `release` finds a broken image build
-# before it publishes anything, and the docker-push after its prompt is mostly cache hits.
+# before it publishes anything, and the docker-push after its prompt is mostly cache hits. --no-cache makes the
+# Dockerfile's `apk upgrade` run again: the builder otherwise reuses that layer until the base image's digest changes, so
+# a release could ship older Alpine packages than the ones CI's image scan passed. docker-push leaves it out, so it ships
+# the layers built here.
 docker-prebuild: _require-version fatjar _buildx  ## Build the multi-arch Docker image without pushing it
-	docker buildx build --platform $(PLATFORMS) --output type=cacheonly .
+	docker buildx build --no-cache --platform $(PLATFORMS) --output type=cacheonly .
 
 docker-push: _require-final-version fatjar _buildx  ## Build and push multi-arch Docker image
 	# buildx rebuilds for both architectures, so a prior single-arch `build-docker` would be wasted work.
