@@ -1,18 +1,21 @@
 name: Documentation
 
 # The live site describes the last release, so it deploys from master alone: when make release fast-forwards master to a
-# release, or when a hotfix/ branch's docs fix merges (see AGENTS.md's Branches). A push to develop builds the site and
-# the KDocs without deploying them, so a broken build shows there, where make release-check requires it to have passed,
-# rather than after a release is published.
+# release, or when a hotfix/ branch's docs fix merges (see AGENTS.md's Branches). A pull request and a push to develop
+# build the site and the KDocs without deploying them, so a broken page shows before it merges, and make release-check
+# requires develop's build to have passed before a release is published.
 on:
   push:
     branches: [develop, master]
+  pull_request:
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
   build:
     runs-on: ubuntu-latest
+    outputs:
+      artifact: github-pages-${{ github.run_attempt }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -34,8 +37,10 @@ jobs:
       # Build the Zensical site with the versions locked in website/uv.lock, as make ci does, rather than whatever PyPI
       # has that day. --locked fails the build if uv.lock is out of step with pyproject.toml instead of re-resolving it.
       # uv installs the Python in website/.python-version. The few packages download in seconds, so there's no cache.
+      # latest-known is the newest uv this release of setup-uv knows, so uv changes only when Dependabot bumps the pin.
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
+          version: latest-known
           working-directory: website
           enable-cache: false
       - run: uv run --locked zensical build --clean
@@ -44,9 +49,11 @@ jobs:
       # Copy kdocs into the site output
       - run: cp -r srcref-core/build/dokka/html website/srcref/site/api-docs
 
+      # Named for the run's attempt, since a re-run uploads another and deploy-pages fails if two have the same name
       - if: github.ref == 'refs/heads/master'
         uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
+          name: github-pages-${{ github.run_attempt }}
           path: website/srcref/site
 
   deploy:
@@ -79,3 +86,5 @@ jobs:
       - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
       - uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
         id: deployment
+        with:
+          artifact_name: ${{ needs.build.outputs.artifact }}

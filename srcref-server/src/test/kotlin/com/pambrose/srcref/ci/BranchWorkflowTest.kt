@@ -47,6 +47,7 @@ class BranchWorkflowTest : StringSpec() {
         [
           "base-branch.yml pull_request",
           "docs.yml push",
+          "docs.yml pull_request",
           "security.yml push",
           "security.yml pull_request",
           "tests.yml push",
@@ -60,7 +61,7 @@ class BranchWorkflowTest : StringSpec() {
         .shouldBeEmpty()
     }
 
-    // The live site describes the last release, so a push to develop builds it and only master deploys it.
+    // The live site describes the last release, so pull requests and develop build it and only master deploys it.
     "the docs site should deploy from master alone" {
       val docs = WORKFLOWS.resolve("docs.yml").readText()
       val deploy = docs.substringAfter("\n  deploy:\n")
@@ -68,6 +69,18 @@ class BranchWorkflowTest : StringSpec() {
       deploy shouldContain "uses: actions/deploy-pages@"
       docs.substringBefore("\n  deploy:\n") shouldContain
         Regex("""- if: ${Regex.escape(ON_MASTER)}\n +uses: actions/upload-pages-artifact@""")
+    }
+
+    // Re-running all of a run's jobs uploads the site again, and deploy-pages fails when it finds two artifacts of the
+    // name it was given. So each attempt's has its own, which the deploy takes from the build: re-running the deploy
+    // alone is another attempt, but the site is still the earlier one's.
+    "a re-run of the docs site should deploy the site it built" {
+      val (build, deploy) =
+        WORKFLOWS.resolve("docs.yml").readText().split("\n  deploy:\n").map { job -> job.lines().map { it.trim() } }
+      val name = "github-pages-\${{ github.run_attempt }}"
+      build shouldContainInOrder ["outputs:", "artifact: $name"]
+      build.dropWhile { "uses: actions/upload-pages-artifact@" !in it } shouldContain "name: $name"
+      deploy shouldContain "artifact_name: \${{ needs.build.outputs.artifact }}"
     }
 
     // A re-run keeps the commit it first ran on, so re-running an older run would put an older site live. A step before

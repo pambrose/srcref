@@ -376,7 +376,7 @@ Six GitHub Actions workflows in `.github/workflows/`:
 | Workflow                            | Triggers                                                                  | What it does                                                                        |
 |-------------------------------------|---------------------------------------------------------------------------|-------------------------------------------------------------------------------------|
 | `tests.yml` (Tests)                 | Push to `develop`/`master`, any pull request, `workflow_dispatch`         | Runs `./gradlew check koverXmlReport`, uploads coverage to Codecov                  |
-| `docs.yml` (Documentation)          | Push to `develop`/`master`, `workflow_dispatch`                           | Builds Dokka KDoc + the Zensical site; on `master`, deploys both to GitHub Pages    |
+| `docs.yml` (Documentation)          | Push to `develop`/`master`, any pull request, `workflow_dispatch`         | Builds Dokka KDoc + the Zensical site; on `master`, deploys both to GitHub Pages    |
 | `base-branch.yml` (Base Branch)     | Pull request into `develop`/`master`                                      | Fails a PR into `master` that isn't from a `hotfix/` branch (see Branches)          |
 | `zizmor.yml` (zizmor)               | Push to `develop`/`master`, any pull request, `workflow_dispatch`         | Audits workflows and `dependabot.yml` with zizmor, uploads to code scanning         |
 | `security.yml` (Security)           | Push to `develop`/`master`, any pull request, weekly, `workflow_dispatch` | Trivy scans the new and published images; checks the Java version; CodeQL (off)     |
@@ -385,11 +385,11 @@ Six GitHub Actions workflows in `.github/workflows/`:
 All run on `ubuntu-latest`. Tests, Documentation, and Security use Temurin JDK 17 and `gradle/actions/setup-gradle`; the
 test task itself runs on the JDK 25 toolchain, which Gradle downloads through foojay (see Dependencies). `docs.yml`
 copies `srcref-core/build/dokka/html` into `website/srcref/site/api-docs` so the library's KDoc is published under
-`/api-docs/`. Its `build`
-job runs on both branches, and its `deploy` job on `master` alone, so the live site describes the last release. Deploys
-run one at a time, and each fails unless `master` is still at the commit it built, so re-running an old run can't put an
-older site live; `gh workflow run docs.yml --ref master` deploys the current one. The build fails on a dead link or
-anchor (`strict` in `zensical.toml`) and on an included example that has moved (`check_paths`).
+`/api-docs/`. Its `build` job runs on pull requests and both branches, and its `deploy` job on `master` alone, so the
+live site describes the last release. Deploys run one at a time, and each fails unless `master` is still at the commit
+it built, so re-running an old run can't put an older site live; `gh workflow run docs.yml --ref master` deploys the
+current one. The build fails on a dead link or anchor (`strict` in `zensical.toml`) and on an included example that has
+moved (`check_paths`).
 
 The `setup-gradle` steps of Tests and Security save Gradle's cache on `develop` and `master` pushes and only read it on
 PRs; left to its default each would save on `master` alone, and PRs to `develop` would restore a cache as old as the
@@ -415,7 +415,7 @@ every fix. If it fails, cut a release.
 
 The `codeql` job compiles with Gradle's caches and daemon off and the Kotlin compiler in-process, so CodeQL sees every
 source file; it is skipped on fork and Dependabot PRs. The `codeql` job is currently turned off (`if: false && …`)
-because CodeQL 2.27.6 supports only Kotlin below 2.4.30 and fails the compile on Kotlin 2.5. Turn it back on, by
+because CodeQL supports only Kotlin below 2.4.30 so far and fails the compile on Kotlin 2.5. Turn it back on, by
 removing the `false &&`, once a codeql-action bump brings a CodeQL bundle that supports Kotlin 2.5, and split its upload
 into its own job as `image-scan`'s is (its comment says how), since it compiles the branch's code while holding
 `security-events: write`. Because `make release-check` requires every check run on HEAD but `published-image-scan` to
@@ -446,6 +446,10 @@ Workflow conventions that keep zizmor clean:
 - Set `persist-credentials: false` on `actions/checkout`.
 - Declare an explicit `permissions:` block (least privilege) in every workflow.
 
+Fix the version of what an action downloads, too, or CI changes without a commit. `docs.yml` uses the newest uv its
+`setup-uv` release knows (`latest-known`), which Dependabot moves along with the action. The Codecov CLI's version in
+`tests.yml` has to be bumped by hand.
+
 Two repository settings back these up. Actions requires every action to be pinned to a full commit SHA, so a run that
 uses one by tag fails. The default `GITHUB_TOKEN` is read-only and can't approve pull requests, so a workflow without a
 `permissions:` block can only read. A job that runs the branch's code (Gradle, the tests) holds no secret and no write
@@ -457,8 +461,8 @@ checks that the report is Trivy's alone before uploading it.
 
 Notes:
 
-- Pushing a feature branch runs nothing on its own; Tests, zizmor, Security, and Base Branch run on the branch only once
-  it has an open PR.
+- Pushing a feature branch runs nothing on its own; Tests, Documentation, zizmor, Security, and Base Branch run on the
+  branch only once it has an open PR.
 - No workflow has path filters, so every push to `master`, a release's or a hotfix's, redeploys the docs site.
 - A release commit is built twice: on `develop`, and again when `master` reaches it.
 - Manually dispatching Documentation from any branch but `master` builds the site without deploying it. The
@@ -469,7 +473,8 @@ Notes:
 `.github/dependabot.yml` opens weekly update PRs for four ecosystems: `gradle` (the version catalog), `github-actions`,
 `uv` (`website/`), and `docker` (the `Dockerfile` base image). Gradle minor/patch bumps are grouped into one PR, with
 majors opened individually; Actions and uv updates are each grouped into a single PR. Dependabot PRs trigger the Tests,
-zizmor, Security, and Base Branch workflows like any other PR, though Security skips its CodeQL job on them.
+Documentation, zizmor, Security, and Base Branch workflows like any other PR, though Security skips its CodeQL job on
+them.
 
 - Every ecosystem targets `develop`. Security updates open against `master` regardless; retarget them (see Branches).
   Dependabot reads its config from `master`, so a change to it takes effect with the next release.
