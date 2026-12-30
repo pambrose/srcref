@@ -351,6 +351,9 @@ make coverage-packages
 # Audit the GitHub Actions workflows and Dependabot config (uses uvx zizmor)
 make zizmor
 
+# Check the shipped libraries against security advisories (uses gh, which must be logged in)
+make advisories
+
 # Run the CI workflows' build steps locally: tests, docs site build, and zizmor
 make ci
 

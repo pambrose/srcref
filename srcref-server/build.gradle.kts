@@ -50,6 +50,8 @@ dependencies {
   implementation(libs.bundles.dropwizard)
   implementation(libs.micrometer.prometheus)
   implementation(libs.prometheus.proxy.ktor)
+  // Prometheus Proxy brings in Jackson, at a version with known vulnerabilities; the BOM raises all of its modules
+  implementation(platform(libs.jackson.bom))
   implementation(libs.logback)
   implementation(libs.kotlin.logging)
 

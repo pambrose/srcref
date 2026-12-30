@@ -4,7 +4,7 @@
 	versions versions-all kdocs coverage coverage-html coverage-xml coverage-log \
 	coverage-open coverage-packages coverage-clean coverage-verify check-site upgrade-site clean-site site \
 	publish-local publish-local-snapshot publish-snapshot publish-maven-central \
-	upgrade-wrapper lint detekt detekt-baseline zizmor \
+	upgrade-wrapper lint detekt detekt-baseline zizmor advisories \
 	_buildx _check-ci _check-gpg-env _check-maven-central-env \
 	_require-version _require-final-version _require-gradle-version
 
@@ -98,6 +98,9 @@ detekt-baseline:  ## Regenerate the detekt baseline
 
 zizmor:  ## Audit GitHub Actions workflows and Dependabot config with zizmor
 	uvx zizmor .
+
+advisories:  ## Check the library's and the server's libraries against security advisories (needs gh, logged in)
+	./gradlew advisories
 
 coverage:  ## Generate HTML and XML coverage reports
 	./gradlew koverHtmlReport koverXmlReport
@@ -243,11 +246,12 @@ _check-ci:
 		done); \
 	[ -z "$$unfinished" ] || { printf 'ERROR: CI has not finished for HEAD:\n%s\n' "$$unfinished" >&2; exit 1; }
 
-# make tests is the first step to run the release's code on this machine, and publish-maven-central runs it again with
-# the signing key and Maven Central login in its environment. CI passing doesn't say who wrote that code, so this shows
-# every commit since the last release, the files they changed, and the build files in full, and asks before any of it
-# runs. The pager stops at each screenful; output that fits on one screen prints straight through. It runs from the
-# release's own Makefile, so it can't vouch for that: Releasing in AGENTS.md says to check the Makefile first.
+# make advisories is the first step to run the release's code on this machine, its Gradle build, and
+# publish-maven-central runs that again with the signing key and Maven Central login in its environment. CI passing
+# doesn't say who wrote that code, so this shows every commit since the last release, the files they changed, and the
+# build files in full, and asks before any of it runs. The pager stops at each screenful; output that fits on one screen
+# prints straight through. It runs from the release's own Makefile, so it can't vouch for that: Releasing in AGENTS.md
+# says to check the Makefile first.
 #
 # It starts from the latest release on Maven Central, which no GitHub token can change, rather than the nearest tag,
 # which anyone who can push could plant after their commits. That release's tag must be in HEAD's history: fetch
@@ -290,14 +294,15 @@ _confirm-release:
 
 # Each step runs only if the one before it passed. None of the release's code runs here until the checkout passes
 # release-check and you've reviewed what changed since the last release (_review-release), and nothing is published
-# until the tests and a build of every image platform pass and HEAD is still the commit those ran on. Docker Hub goes
-# before Maven Central: its tags can be overwritten, while a Maven Central release can't be removed. A pushed tag also
-# shows on Docker Hub at once, whereas repo1.maven.org can take a while to list a new release, so release-check's Docker
-# Hub check is the one that stops a second run. Master moves last, since its push deploys the docs site, which tells
-# readers to install VERSION. After a partial release, finish with the remaining targets.
+# until the advisory check, the tests, and a build of every image platform pass and HEAD is still the commit those ran
+# on. Docker Hub goes before Maven Central: its tags can be overwritten, while a Maven Central release can't be removed.
+# A pushed tag also shows on Docker Hub at once, whereas repo1.maven.org can take a while to list a new release, so
+# release-check's Docker Hub check is the one that stops a second run. Master moves last, since its push deploys the
+# docs site, which tells readers to install VERSION. After a partial release, finish with the remaining targets.
 release:  ## Gate, review, test, build, publish VERSION, then move master to it (asks twice)
 	$(MAKE) release-check
 	@$(MAKE) --no-print-directory _review-release
+	$(MAKE) advisories
 	$(MAKE) tests
 	$(MAKE) docker-prebuild
 	@$(MAKE) --no-print-directory _confirm-release RELEASE_SHA=$(RELEASE_SHA)

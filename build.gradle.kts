@@ -1,11 +1,12 @@
 import com.github.benmanes.gradle.versions.updates.DependencyUpdatesTask
 
 // The modules are srcref-core, the library, and srcref-server. This build has no code of its own: it sets the plugins'
-// versions for both, merges their coverage, and reports dependency updates.
+// versions for both, merges their coverage, and reports dependency updates and security advisories.
 plugins {
   base
   alias(libs.plugins.kover)
   alias(libs.plugins.ben.manes.versions)
+  alias(libs.plugins.advisories)
   alias(libs.plugins.kotlin) apply false
   alias(libs.plugins.buildconfig) apply false
   alias(libs.plugins.ktor) apply false
