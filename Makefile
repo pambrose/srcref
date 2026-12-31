@@ -249,9 +249,9 @@ _check-ci:
 # make advisories is the first step to run the release's code on this machine, its Gradle build, and
 # publish-maven-central runs that again with the signing key and Maven Central login in its environment. CI passing
 # doesn't say who wrote that code, so this shows every commit since the last release, the files they changed, and the
-# build files in full, and asks before any of it runs. The pager stops at each screenful; output that fits on one screen
-# prints straight through. It runs from the release's own Makefile, so it can't vouch for that: Releasing in AGENTS.md
-# says to check the Makefile first.
+# build files in full, and asks before any of it runs. It uses no pager, which would hold the question back until it's
+# quit: scroll up to read it all. It runs from the release's own Makefile, so it can't vouch for that: Releasing in
+# AGENTS.md says to check the Makefile first.
 #
 # It starts from the latest release on Maven Central, which no GitHub token can change, rather than the nearest tag,
 # which anyone who can push could plant after their commits. That release's tag must be in HEAD's history: fetch
@@ -277,8 +277,8 @@ _review-release:
 		git --no-pager diff --stat=120 "$$prev" HEAD; \
 		echo; echo "Build files changed since $$prev, in full:"; \
 		git --no-pager diff --text --no-ext-diff --no-textconv "$$prev" HEAD -- $(RELEASE_REVIEW_PATHS) ':(exclude)*.jar'; \
-	} | $(REVIEW_ESCAPE) | LESS=FRX $$(git var GIT_PAGER)
-	@printf 'Do you recognize every commit and build change above? [y/N] ' && read -r ans && [ "$$ans" = "y" ] \
+	} | $(REVIEW_ESCAPE)
+	@printf '\nDo you recognize every commit and build change above? [y/N] ' && read -r ans && [ "$$ans" = "y" ] \
 		|| { echo "Nothing run or published."; exit 1; }
 
 # `release` passes RELEASE_SHA, the HEAD that release-check vetted and the tests and image build ran on.

@@ -32,7 +32,8 @@ import java.util.concurrent.TimeUnit
 /**
  * Pull requests go to develop, and master holds the last release, which make release fast-forwards it to (AGENTS.md's
  * Branches). This pins what that rests on: the branches the workflows run on, Dependabot's target, the Base Branch
- * check, the checks a release waits for, the docs site's deploy, and the release's fast-forward.
+ * check, the checks a release waits for, the question its review asks, the docs site's deploy, and the release's
+ * fast-forward.
  */
 class BranchWorkflowTest : StringSpec() {
   init {
@@ -223,6 +224,48 @@ class BranchWorkflowTest : StringSpec() {
       ].forEach { (run, passes) ->
         withClue("with the run $run") {
           passes(checks, runs + run) shouldBe passes
+        }
+      }
+    }
+
+    // A pager would hold the question back until it's quit, and nothing on the screen says so. The review runs here in
+    // a repository made for the test, with a curl that names its release and a pager that swallows what it's given.
+    "a release's review should ask its question right after the changes" {
+      val repo = tempdir()
+      val bin = tempdir()
+      mapOf(
+        "curl" to "echo '<release>1.0.0</release>'",
+        "pager" to "cat > /dev/null",
+      ).forEach { (name, command) ->
+        bin.resolve(name).apply {
+          writeText("#!/bin/sh\n$command\n")
+          setExecutable(true)
+        }
+      }
+      git("init", "--quiet", repo.path)
+      git("-C", repo.path, "remote", "add", "origin", repo.path)
+      git("-C", repo.path, *COMMITTER, "commit", "--quiet", "--allow-empty", "--message=The last release")
+      git("-C", repo.path, "tag", "1.0.0")
+      git("-C", repo.path, *COMMITTER, "commit", "--quiet", "--allow-empty", "--message=A change to review")
+
+      // Each case is an answer, and whether the release goes on.
+      ["y" to true, "N" to false, "" to false].forEach { (answer, passes) ->
+        withClue("answering '$answer'") {
+          val output = repo.resolve("output")
+          succeeds(
+            """
+            echo "${'$'}ANSWER" |
+              make --no-print-directory -C "${'$'}REPO" -f "${'$'}PWD/Makefile" _review-release > "${'$'}OUTPUT"
+            """.trimIndent(),
+            mapOf(
+              "PATH" to "$bin${File.pathSeparator}${System.getenv("PATH")}",
+              "GIT_PAGER" to "$bin/pager",
+              "ANSWER" to answer,
+              "REPO" to repo.path,
+              "OUTPUT" to output.path,
+            ),
+          ) shouldBe passes
+          output.readText().substringBefore("[y/N]") shouldContain "A change to review"
         }
       }
     }
