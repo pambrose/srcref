@@ -289,20 +289,22 @@ nothing and fails unless:
 - the GPG signing setup and the Maven Central credentials `publish-maven-central` needs are in place
   (`_check-gpg-env`, `_check-maven-central-env`), and Docker is running.
 
-Before any of the release's code runs on your machine, it lists every commit since the last release and the files they
-changed, shows the build files (`RELEASE_REVIEW_PATHS` in the `Makefile`) in full, and asks whether you recognize all of
-it (it uses no pager, so scroll up to read it): `make advisories` is the first step to run that code, `make
-publish-maven-central` runs it again with your signing key and Maven Central login in its environment, and CI passing
-doesn't say who wrote it. The last release is the latest version on Maven Central, which no GitHub token can change,
-rather than the nearest tag, which anyone who can push could plant after their commits; the review fails unless that
-version's tag is in HEAD's history. The repository's `Release tags` ruleset stops anyone, admins included, from moving
-or deleting a tag on GitHub, though creating one, as `gh release create` does, is allowed. The review shows control and
-format characters (escape sequences, bidi overrides, zero-width characters) as visible codes, so nothing in a commit
-message or a file can hide or reorder lines on the terminal. It runs from the release's own `Makefile`, which make runs
-as soon as you start it, so it can't vouch for that file: before `make release`, read `git diff <last release>
-origin/develop -- Makefile`, which runs nothing. It then runs `make advisories`, `make tests`, and `make
-docker-prebuild` (every image platform, built but not pushed), and asks again before publishing, refusing if HEAD moved
-or the working tree changed during those steps. After a `y` it runs `make docker-push`, `make docker-verify` (both
+Before any of the release's code runs on your machine, it lists every commit since the last release with its pull
+request, who opened that, and who merged it, names the build files they change (`RELEASE_REVIEW_PATHS` in the
+`Makefile`), and asks whether you recognize all of it. A `!` marks a commit you didn't merge through a pull request, so
+read that one first; after a hotfix, the merge of `master` made on the `merge-master-into-develop` branch has one too.
+The review comes first because `make advisories` is the first step to run that code, `make publish-maven-central` runs
+it again with your signing key and Maven Central login in its environment, and CI passing doesn't say who wrote it. The
+last release is the latest version on Maven Central, which no GitHub token can change, rather than the nearest tag,
+which anyone who can push could plant after their commits; the review fails unless that version's tag is in HEAD's
+history, or if the commits GitHub lists aren't the ones git has. The repository's `Release tags` ruleset stops anyone,
+admins included, from moving or deleting a tag on GitHub, though creating one, as `gh release create` does, is allowed.
+The review shows control and format characters (escape sequences, bidi overrides, zero-width characters) as visible
+codes, so nothing in a title or a file's name can hide or reorder lines on the terminal. It runs from the release's own
+`Makefile`, which make runs as soon as you start it, so it can't vouch for that file: before `make release`, read `git
+diff <last release> origin/develop -- Makefile`, which runs nothing. It then runs `make advisories`, `make tests`, and
+`make docker-prebuild` (every image platform, built but not pushed), and asks again before publishing, refusing if HEAD
+moved or the working tree changed during those steps. After a `y` it runs `make docker-push`, `make docker-verify` (both
 platforms present, `:latest` matches `:VERSION`), `make publish-maven-central`, and `make release-promote`, which
 fast-forwards `master` to the release, and so deploys the docs site. Docker Hub goes first because its tags can be
 overwritten while a Maven Central release can't be removed, and because a pushed tag shows on Docker Hub at once
