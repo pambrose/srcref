@@ -153,7 +153,8 @@ The server's are in `srcref-server/src/test/kotlin/`:
 - **SrcrefMetricsTest.kt** — Unit tests for custom srcref metrics, cache evictions, and agent helpers
 - **BugFixTests.kt** — Regression tests: ETag edge cases, daemon thread, robots.txt, occurrence validation
 - **BranchWorkflowTest.kt** — Pins the branch model (see Branches): the workflows' branches, Dependabot's target, the
-  Base Branch check, the checks a release waits for, the docs site's deploy, and the release's fast-forward of `master`
+  Base Branch check, the checks a release waits for, the question its review asks, the docs site's deploy, and the
+  release's fast-forward of `master`
 - **EndpointsTest.kt**, **CommonTest.kt**, **MainTest.kt** — Unit tests for utilities
 
 A `--tests` filter applies to both modules, so one that matches nothing passes rather than failing the build.
@@ -288,28 +289,28 @@ nothing and fails unless:
 - the GPG signing setup and the Maven Central credentials `publish-maven-central` needs are in place
   (`_check-gpg-env`, `_check-maven-central-env`), and Docker is running.
 
-Before any of the release's code runs on your machine, it lists every commit since the last release and the files
-they changed, shows the build files (`RELEASE_REVIEW_PATHS` in the `Makefile`) in full, and asks whether you recognize
-all of it: `make advisories` is the first step to run that code, `make publish-maven-central` runs it again with your
-signing key and Maven Central login in its environment, and CI passing doesn't say who wrote it. The last release is
-the latest version on Maven Central, which no GitHub token can change, rather than the nearest tag, which anyone who
-can push could plant after their commits; the review fails unless that version's tag is in HEAD's history. The
-repository's `Release tags` ruleset stops anyone, admins included, from moving or deleting a tag on GitHub, though
-creating one, as `gh release create` does, is allowed. The review shows control and format characters (escape
-sequences, bidi overrides, zero-width characters) as visible codes, so nothing in a commit message or a file can hide or
-reorder lines on the terminal. It runs from the release's own `Makefile`, which make runs as soon as
-you start it, so it can't vouch for that file: before `make release`, read
-`git diff <last release> origin/develop -- Makefile`, which runs nothing. It then runs `make
-advisories`, `make tests`, and `make docker-prebuild` (every image platform, built but not pushed), and asks again
-before publishing, refusing if HEAD moved or the working tree changed during those steps. After a `y` it runs `make
-docker-push`, `make docker-verify` (both platforms present, `:latest` matches `:VERSION`), `make publish-maven-central`,
-and `make release-promote`, which fast-forwards `master` to the release, and so deploys the docs site. Docker Hub goes
-first because its tags can be overwritten while a Maven Central release can't be removed, and because a pushed tag shows
-on Docker Hub at once (repo1.maven.org can take a while to list a release), so the Docker Hub check is what stops an
-accidental second run. `master` moves last, since the docs site tells readers to install the version. It ends by
-printing the manual steps: the GitHub release, then `make deploy`, which runs `railway redeploy --from-source`
-(a plain `railway redeploy` reruns the image already deployed), then `make served-version` once the new deployment is
-up, to confirm it reports the new version.
+Before any of the release's code runs on your machine, it lists every commit since the last release and the files they
+changed, shows the build files (`RELEASE_REVIEW_PATHS` in the `Makefile`) in full, and asks whether you recognize all of
+it (it uses no pager, so scroll up to read it): `make advisories` is the first step to run that code, `make
+publish-maven-central` runs it again with your signing key and Maven Central login in its environment, and CI passing
+doesn't say who wrote it. The last release is the latest version on Maven Central, which no GitHub token can change,
+rather than the nearest tag, which anyone who can push could plant after their commits; the review fails unless that
+version's tag is in HEAD's history. The repository's `Release tags` ruleset stops anyone, admins included, from moving
+or deleting a tag on GitHub, though creating one, as `gh release create` does, is allowed. The review shows control and
+format characters (escape sequences, bidi overrides, zero-width characters) as visible codes, so nothing in a commit
+message or a file can hide or reorder lines on the terminal. It runs from the release's own `Makefile`, which make runs
+as soon as you start it, so it can't vouch for that file: before `make release`, read `git diff <last release>
+origin/develop -- Makefile`, which runs nothing. It then runs `make advisories`, `make tests`, and `make
+docker-prebuild` (every image platform, built but not pushed), and asks again before publishing, refusing if HEAD moved
+or the working tree changed during those steps. After a `y` it runs `make docker-push`, `make docker-verify` (both
+platforms present, `:latest` matches `:VERSION`), `make publish-maven-central`, and `make release-promote`, which
+fast-forwards `master` to the release, and so deploys the docs site. Docker Hub goes first because its tags can be
+overwritten while a Maven Central release can't be removed, and because a pushed tag shows on Docker Hub at once
+(repo1.maven.org can take a while to list a release), so the Docker Hub check is what stops an accidental second run.
+`master` moves last, since the docs site tells readers to install the version. It ends by printing the manual steps: the
+GitHub release, then `make deploy`, which runs `railway redeploy --from-source` (a plain `railway redeploy` reruns the
+image already deployed), then `make served-version` once the new deployment is up, to confirm it reports the new
+version.
 
 Run `make release-check` on its own to see what's still missing. If a release stops partway, finish it with the
 remaining targets, `release-promote` last, since `release-check` refuses a version that is already on Docker Hub.
