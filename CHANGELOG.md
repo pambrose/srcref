@@ -2,6 +2,23 @@
 
 All notable changes to this project. Format is loosely based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [2.5.1](https://github.com/pambrose/srcref/releases/tag/2.5.1) — 2026-12-31
+
+- Raise Jackson, which Prometheus Proxy brings into the server, from 2.23.0 to 2.23.1. It fixes four medium severity vulnerabilities: CVE-2026-142546, CVE-2026-142547, CVE-2026-142548, and CVE-2026-150521 ([#113](https://github.com/pambrose/srcref/pull/113))
+- Build each release's Docker image with that day's Alpine packages. `make docker-prebuild` now runs the image's `apk upgrade` every time, where the local builder could reuse an older result: 2.4.2 shipped packages eight days old ([#109](https://github.com/pambrose/srcref/pull/109))
+- Add `make advisories`, which checks the libraries that the library and the server ship against GitHub's advisory database and the advisories in each project's own repository, which the database can lack. `make release` runs it, and so does a new weekly Advisories workflow ([#113](https://github.com/pambrose/srcref/pull/113))
+- Scan more in the Security workflow: every library in the server, where Trivy could name only 66 of 172 inside the fat JAR; the Java runtime, through a check that fails when a base image with another Java version is out; and, every week, the published `pambrose/srcref:latest` ([#110](https://github.com/pambrose/srcref/pull/110))
+- Stop trusting the image scan's report in the job that uploads it: the job unpacks it outside the checkout and accepts only a single Trivy report. Upload coverage for Dependabot's pull requests, which Codecov had been refusing ([#109](https://github.com/pambrose/srcref/pull/109))
+- Make `make release-check` wait for every workflow run on the commit. It could pass before a queued image scan had started ([#111](https://github.com/pambrose/srcref/pull/111))
+- Build the documentation site on pull requests, and fail the build on a dead link or anchor, or an included example that has moved. The site's deploys run one at a time, each only if `master` is still at the commit it built, and re-running all of a run's jobs no longer fails ([#111](https://github.com/pambrose/srcref/pull/111), [#112](https://github.com/pambrose/srcref/pull/112))
+- Fix the versions of uv and the Codecov CLI that CI downloads, and stop the image scan from fetching Trivy's databases twice ([#112](https://github.com/pambrose/srcref/pull/112))
+- Rename the Makefile's Railway targets: `railway-redeploy` is now `deploy`, `railway-version` is `served-version`, and `railway-restart` is `restart`
+- Bump dependencies: common-utils 6.2.0 ([#114](https://github.com/pambrose/srcref/pull/114))
+- Bump website tooling: zensical 0.1.8, zensical-ui 0.0.47, pymdown-extensions 14.1, markdown 3.11.5, pygments 2.21.1 ([#114](https://github.com/pambrose/srcref/pull/114))
+- Bump GitHub Actions: setup-gradle v6.5.0, upload-pages-artifact v5.0.1, codeql-action v4.39.7 ([#108](https://github.com/pambrose/srcref/pull/108))
+
+**Full Changelog**: https://github.com/pambrose/srcref/compare/2.5.0...2.5.1
+
 ## [2.5.0](https://github.com/pambrose/srcref/releases/tag/2.5.0) — 2026-12-21
 
 - Split the library from the server. `com.pambrose:srcref` on Maven Central is now only `Api.srcrefUrl()` and the code it needs, and its one dependency is the Kotlin standard library: 2 jars (1.9 MB), where 2.4.2 brought in 68 (19.9 MB). The server still ships as the Docker image and the fat JAR, but is no longer published to Maven Central ([#103](https://github.com/pambrose/srcref/pull/103))
