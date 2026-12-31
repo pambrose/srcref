@@ -12,7 +12,7 @@ All notable changes to this project. Format is loosely based on [Keep a Changelo
 - Make `make release-check` wait for every workflow run on the commit. It could pass before a queued image scan had started ([#111](https://github.com/pambrose/srcref/pull/111))
 - Build the documentation site on pull requests, and fail the build on a dead link or anchor, or an included example that has moved. The site's deploys run one at a time, each only if `master` is still at the commit it built, and re-running all of a run's jobs no longer fails ([#111](https://github.com/pambrose/srcref/pull/111), [#112](https://github.com/pambrose/srcref/pull/112))
 - Fix the versions of uv and the Codecov CLI that CI downloads, and stop the image scan from fetching Trivy's databases twice ([#112](https://github.com/pambrose/srcref/pull/112))
-- Rename the Makefile's Railway targets: `railway-redeploy` is now `deploy`, `railway-version` is `served-version`, and `railway-restart` is `restart`
+- Rename the Makefile's Railway targets: `railway-redeploy` is now `deploy`, `railway-version` is `served-version`, and `railway-restart` is `restart` ([#115](https://github.com/pambrose/srcref/pull/115))
 - Bump dependencies: common-utils 6.2.0 ([#114](https://github.com/pambrose/srcref/pull/114))
 - Bump website tooling: zensical 0.1.8, zensical-ui 0.0.47, pymdown-extensions 14.1, markdown 3.11.5, pygments 2.21.1 ([#114](https://github.com/pambrose/srcref/pull/114))
 - Bump GitHub Actions: setup-gradle v6.5.0, upload-pages-artifact v5.0.1, codeql-action v4.39.7 ([#108](https://github.com/pambrose/srcref/pull/108))
