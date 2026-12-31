@@ -50,7 +50,8 @@ Docker Scout),
 `make kdocs`, `make coverage`, `make coverage-xml`, `make coverage-verify`,
 `make coverage-packages` (per-package coverage summary via `scripts/coverage_packages.py`), `make lint`
 (kotlinter + detekt), `make detekt-baseline`, `make zizmor` (audit GitHub Actions workflows and `dependabot.yml`
-via `uvx zizmor`), `make publish-local`, `make publish-maven-central`, `make check-site`,
+via `uvx zizmor`), `make advisories` (check what the modules ship against security advisories; see Continuous
+Integration), `make publish-local`, `make publish-maven-central`, `make check-site`,
 `make upgrade-site` (check for / apply website dependency updates), `make upgrade-wrapper`
 (upgrade the Gradle wrapper to the `gradle-wrapper` version in `libs.versions.toml`). Run `make help` to list
 all annotated targets with descriptions; it is also the default `make` target.
@@ -70,7 +71,7 @@ The build has two modules, both in the package `com.pambrose.srcref`:
   published to Maven Central.
 
 The root project has no code: its `build.gradle.kts` sets the plugins' versions, merges the modules' coverage, and
-reports dependency updates.
+reports dependency updates and security advisories.
 
 Moving or renaming a source file breaks every srcref URL that points at it. This repository's own are in the docs
 examples (`srcref-server/src/test/kotlin/website/`), `README.md`, `llms.txt`, `website/srcref/docs/getting-started.md`,
@@ -289,7 +290,7 @@ nothing and fails unless:
 
 Before any of the release's code runs on your machine, it lists every commit since the last release and the files
 they changed, shows the build files (`RELEASE_REVIEW_PATHS` in the `Makefile`) in full, and asks whether you recognize
-all of it: `make tests` is the first step to run that code, `make publish-maven-central` runs it again with your
+all of it: `make advisories` is the first step to run that code, `make publish-maven-central` runs it again with your
 signing key and Maven Central login in its environment, and CI passing doesn't say who wrote it. The last release is
 the latest version on Maven Central, which no GitHub token can change, rather than the nearest tag, which anyone who
 can push could plant after their commits; the review fails unless that version's tag is in HEAD's history. The
@@ -299,12 +300,12 @@ sequences, bidi overrides, zero-width characters) as visible codes, so nothing i
 reorder lines on the terminal. It runs from the release's own `Makefile`, which make runs as soon as
 you start it, so it can't vouch for that file: before `make release`, read
 `git diff <last release> origin/develop -- Makefile`, which runs nothing. It then runs `make
-tests` and `make docker-prebuild` (every image platform, built but not pushed), and asks again before publishing,
-refusing if HEAD moved or the working tree changed during those steps. After a `y` it runs `make docker-push`, `make
-docker-verify` (both platforms present, `:latest` matches `:VERSION`), `make publish-maven-central`, and `make
-release-promote`, which fast-forwards `master` to the release, and so deploys the docs site. Docker Hub goes first
-because its tags can be overwritten while a Maven Central release can't be removed, and because a pushed tag shows on
-Docker Hub at once (repo1.maven.org can take a while to list a release), so the Docker Hub check is what stops an
+advisories`, `make tests`, and `make docker-prebuild` (every image platform, built but not pushed), and asks again
+before publishing, refusing if HEAD moved or the working tree changed during those steps. After a `y` it runs `make
+docker-push`, `make docker-verify` (both platforms present, `:latest` matches `:VERSION`), `make publish-maven-central`,
+and `make release-promote`, which fast-forwards `master` to the release, and so deploys the docs site. Docker Hub goes
+first because its tags can be overwritten while a Maven Central release can't be removed, and because a pushed tag shows
+on Docker Hub at once (repo1.maven.org can take a while to list a release), so the Docker Hub check is what stops an
 accidental second run. `master` moves last, since the docs site tells readers to install the version. It ends by
 printing the manual steps: the GitHub release, then `make railway-redeploy`, which runs `railway redeploy --from-source`
 (a plain `railway redeploy` reruns the image already deployed), then `make railway-version` once the new deployment is
@@ -371,7 +372,7 @@ the tag; the Alpine packages therefore follow the build date rather than the dig
 
 ## Continuous Integration
 
-Six GitHub Actions workflows in `.github/workflows/`:
+Seven GitHub Actions workflows in `.github/workflows/`:
 
 | Workflow                            | Triggers                                                                  | What it does                                                                        |
 |-------------------------------------|---------------------------------------------------------------------------|-------------------------------------------------------------------------------------|
@@ -380,22 +381,23 @@ Six GitHub Actions workflows in `.github/workflows/`:
 | `base-branch.yml` (Base Branch)     | Pull request into `develop`/`master`                                      | Fails a PR into `master` that isn't from a `hotfix/` branch (see Branches)          |
 | `zizmor.yml` (zizmor)               | Push to `develop`/`master`, any pull request, `workflow_dispatch`         | Audits workflows and `dependabot.yml` with zizmor, uploads to code scanning         |
 | `security.yml` (Security)           | Push to `develop`/`master`, any pull request, weekly, `workflow_dispatch` | Trivy scans the new and published images; checks the Java version; CodeQL (off)     |
+| `advisories.yml` (Advisories)       | Weekly, `workflow_dispatch`                                               | Runs `make advisories` on what the modules ship                                     |
 | `cache-cleanup.yml` (Cache Cleanup) | Weekly, after Security; `workflow_dispatch`                               | Deletes `develop`'s and `master`'s old Trivy database caches and closed PRs' caches |
 
-All run on `ubuntu-latest`. Tests, Documentation, and Security use Temurin JDK 17 and `gradle/actions/setup-gradle`; the
-test task itself runs on the JDK 25 toolchain, which Gradle downloads through foojay (see Dependencies). `docs.yml`
-copies `srcref-core/build/dokka/html` into `website/srcref/site/api-docs` so the library's KDoc is published under
-`/api-docs/`. Its `build` job runs on pull requests and both branches, and its `deploy` job on `master` alone, so the
-live site describes the last release. Deploys run one at a time, and each fails unless `master` is still at the commit
-it built, so re-running an old run can't put an older site live; `gh workflow run docs.yml --ref master` deploys the
-current one. The build fails on a dead link or anchor (`strict` in `zensical.toml`) and on an included example that has
-moved (`check_paths`).
+All run on `ubuntu-latest`. Tests, Documentation, Security, and Advisories use Temurin JDK 17 and
+`gradle/actions/setup-gradle`; the test task itself runs on the JDK 25 toolchain, which Gradle downloads through foojay
+(see Dependencies). `docs.yml` copies `srcref-core/build/dokka/html` into `website/srcref/site/api-docs` so the
+library's KDoc is published under `/api-docs/`. Its `build` job runs on pull requests and both branches, and its
+`deploy` job on `master` alone, so the live site describes the last release. Deploys run one at a time, and each fails
+unless `master` is still at the commit it built, so re-running an old run can't put an older site live; `gh workflow run
+docs.yml --ref master` deploys the current one. The build fails on a dead link or anchor (`strict` in `zensical.toml`)
+and on an included example that has moved (`check_paths`).
 
-The `setup-gradle` steps of Tests and Security save Gradle's cache on `develop` and `master` pushes and only read it on
-PRs; left to its default each would save on `master` alone, and PRs to `develop` would restore a cache as old as the
-last release. `docs.yml` uses no cache, since it publishes what it builds and those jobs' code could have changed what
-it restored. The site's theme override, `website/srcref/overrides/main.html` (set as `custom_dir` in `zensical.toml`),
-extends `base.html` to add the Context7 chat widget (`data-library="/pambrose/srcref"`) to every page.
+The `setup-gradle` steps of Tests, Security, and Advisories save Gradle's cache on `develop` and `master` and only read
+it on PRs; left to its default each would save on `master` alone, and PRs to `develop` would restore a cache as old as
+the last release. `docs.yml` uses no cache, since it publishes what it builds and those jobs' code could have changed
+what it restored. The site's theme override, `website/srcref/overrides/main.html` (set as `custom_dir` in
+`zensical.toml`), extends `base.html` to add the Context7 chat widget (`data-library="/pambrose/srcref"`) to every page.
 
 The Security workflow's `image-scan` job builds the fat JAR and the image, then runs `aquasecurity/trivy-action` on
 `srcref:scan`, failing on a HIGH or CRITICAL vulnerability that has a fix, in either an Alpine package or one of the
@@ -412,6 +414,16 @@ another Java version than the digest it pins, since Trivy doesn't recognize Temu
 names rather than wait out Dependabot's cooldown. `published-image-scan` runs weekly and on manual runs, and scans
 `pambrose/srcref:latest`, the image people run: `image-scan` builds a new one, whose `apk upgrade` has just installed
 every fix. If it fails, cut a release.
+
+`make advisories` runs the `com.pambrose.advisories` Gradle plugin, which the root project applies. It checks the
+libraries each module ships, those they pull in included, against GitHub's advisory database and the advisories in each
+library's own repository, which the database, and so Dependabot and Trivy, can lack. It fails when one applies, except
+for a low or medium one with no fixed version, which it only lists, and it needs `gh` logged in. `make release` runs it
+after the review of what changed, and `advisories.yml` runs it weekly on `master`; to check `develop`, use `gh workflow
+run advisories.yml --ref develop`. No PR or push runs it, since a new advisory would fail them all. Raise a library that
+another one brings in with a platform in `srcref-server/build.gradle.kts`, as Jackson's is; the root project's
+`advisories { }` block can `ignore("<advisory ID>", "<reason>")` one that doesn't apply, or name the `repository` of a
+library the plugin doesn't know.
 
 The `codeql` job compiles with Gradle's caches and daemon off and the Kotlin compiler in-process, so CodeQL sees every
 source file; it is skipped on fork and Dependabot PRs. The `codeql` job is currently turned off (`if: false && …`)

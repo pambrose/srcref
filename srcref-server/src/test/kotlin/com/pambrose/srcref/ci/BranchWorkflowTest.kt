@@ -122,9 +122,10 @@ class BranchWorkflowTest : StringSpec() {
             file.name to step.substringBefore("\n      - ").lines().map { it.trim() }
           }
         }
-      steps.map { (name, _) -> name }.toSet() shouldBe setOf("docs.yml", "security.yml", "tests.yml")
+      steps.map { (name, _) -> name }.toSet() shouldBe
+        setOf("advisories.yml", "docs.yml", "security.yml", "tests.yml")
 
-      // The docs build is published, so it takes nothing from a cache that the Tests and Security jobs save to.
+      // The docs build is published, so it takes nothing from a cache that the other jobs save to.
       val (docs, others) = steps.partition { (name, _) -> name == "docs.yml" }
       docs.filterNot { (_, lines) -> "cache-disabled: true" in lines }.shouldBeEmpty()
       others.filterNot { (_, lines) -> CACHE_READ_ONLY in lines }.map { (name, _) -> name }.shouldBeEmpty()
