@@ -31,10 +31,9 @@ RELEASE_VERSION_FILES := README.md website/srcref/docs/api.md website/srcref/doc
 # HEAD when make started. `release` passes it on to `_confirm-release`, which publishes nothing if HEAD has moved
 # since release-check vetted it.
 RELEASE_SHA := $(shell git rev-parse HEAD 2>/dev/null)
-# The files `make release` shows in full before any of the release's code runs here (_review-release): those that run
-# while it builds and publishes, including buildSrc and build-logic, which Gradle builds and runs if they exist, and
-# .gitattributes, which changes how git checks files out. Everything else changed since the last release is listed by
-# name.
+# The files `make release` names, when they changed, before any of the release's code runs here (_review-release): those
+# that run while it builds and publishes, including buildSrc and build-logic, which Gradle builds and runs if they exist,
+# and .gitattributes, which changes how git checks files out.
 RELEASE_REVIEW_PATHS := '*.gradle.kts' '*.gradle' '*gradle.properties' gradle gradlew buildSrc build-logic Makefile \
 	Dockerfile .gitattributes
 # Prints its input with every control and format character as a visible <U+XXXX> code: escape sequences, carriage
@@ -246,22 +245,52 @@ _check-ci:
 		done); \
 	[ -z "$$unfinished" ] || { printf 'ERROR: CI has not finished for HEAD:\n%s\n' "$$unfinished" >&2; exit 1; }
 
+# What _review-release asks GitHub, a page of 100 commits at a time, and the line it makes of each: a mark, the commit, its
+# pull request, who opened that, who merged it, and the commit's title. A commit is marked ! unless the account gh is
+# logged in as merged the pull request that made it.
+define RELEASE_COMMITS_QUERY
+query($$owner: String!, $$repo: String!, $$tag: String!, $$head: String!, $$endCursor: String) {
+  viewer { login }
+  repository(owner: $$owner, name: $$repo) { ref(qualifiedName: $$tag) { compare(headRef: $$head) {
+    commits(first: 100, after: $$endCursor) {
+      pageInfo { hasNextPage endCursor }
+      nodes {
+        oid message author { name }
+        associatedPullRequests(first: 10) {
+          nodes { number author { login } mergedBy { login } mergeCommit { oid } }
+        }
+      }
+    }
+  } } }
+}
+endef
+define RELEASE_COMMITS_JQ
+.data.viewer.login as $$me
+| (.data.repository.ref.compare // error("GitHub cannot compare them")).commits.nodes[]
+| .oid as $$oid
+| ([.associatedPullRequests.nodes[] | select(.mergeCommit.oid == $$oid)] | first) as $$pr
+| [ (if $$pr.mergedBy.login == $$me then "-" else "!" end), $$oid, (if $$pr then "#\($$pr.number)" else "no PR" end),
+    ($$pr.author.login // .author.name // "?"), ($$pr.mergedBy.login // "nobody"),
+    (.message | split("\n")[0] | sub(" \\(#[0-9]+\\)$$"; "")) ]
+| @tsv
+endef
+
 # make advisories is the first step to run the release's code on this machine, its Gradle build, and
 # publish-maven-central runs that again with the signing key and Maven Central login in its environment. CI passing
-# doesn't say who wrote that code, so this shows every commit since the last release, the files they changed, and the
-# build files in full, and asks before any of it runs. It uses no pager, which would hold the question back until it's
-# quit: scroll up to read it all. It runs from the release's own Makefile, so it can't vouch for that: Releasing in
-# AGENTS.md says to check the Makefile first.
+# doesn't say who wrote that code, so this lists every commit since the last release with the pull request that made it,
+# names the build files they change, and asks before any of it runs. A marked commit is one to read first: you didn't
+# merge it through a pull request. After a hotfix, the merge of master made on the merge-master-into-develop branch is
+# marked too. It runs from the release's own Makefile, so it can't vouch for that: Releasing in AGENTS.md says to check
+# the Makefile first.
 #
 # It starts from the latest release on Maven Central, which no GitHub token can change, rather than the nearest tag,
 # which anyone who can push could plant after their commits. That release's tag must be in HEAD's history: fetch
 # refuses to move a tag this clone already has, and a tag ruleset stops anyone moving or deleting one on GitHub.
-# repo1.maven.org can be slow to list a new release, which only makes the list longer.
-#
-# Nothing the release changes can hide part of the review. Control and format characters show as codes
-# (REVIEW_ESCAPE); --no-use-mailmap ignores a .mailmap that renames authors; and the build files' diff ignores
-# .gitattributes (--text), which could mark them binary. It leaves out jars, whose bytes mean nothing on a terminal. The
-# only one is the Gradle wrapper's, which CI's setup-gradle checks against Gradle's published checksums.
+# repo1.maven.org can be slow to list a new release, which only makes the list longer. GitHub's commits must be the ones
+# git has here, so none can be missing from the list. Control and format characters show as codes (REVIEW_ESCAPE), so a
+# title can't hide or rewrite part of it. It uses no pager, which would hold the question back until it's quit.
+_review-release: export QUERY = $(RELEASE_COMMITS_QUERY)
+_review-release: export COMMITS_JQ = $(RELEASE_COMMITS_JQ)
 _review-release:
 	@command -v perl >/dev/null || { echo "ERROR: the review needs perl (REVIEW_ESCAPE)" >&2; exit 1; }
 	@git fetch -q --tags origin \
@@ -271,14 +300,24 @@ _review-release:
 		|| { echo "ERROR: could not read the latest release of com.pambrose:srcref from Maven Central" >&2; exit 1; }; \
 	git merge-base --is-ancestor "refs/tags/$$prev" HEAD 2>/dev/null \
 		|| { echo "ERROR: tag $$prev, the latest release on Maven Central, isn't in HEAD's history" >&2; exit 1; }; \
-	{ echo "Commits since $$prev, the latest release on Maven Central:"; \
-		git --no-pager log --no-use-mailmap --format='  %h %ad %an <%ae>: %s' --date=short "$$prev..HEAD"; \
-		echo; echo "Files changed since $$prev:"; \
-		git --no-pager diff --stat=120 "$$prev" HEAD; \
-		echo; echo "Build files changed since $$prev, in full:"; \
-		git --no-pager diff --text --no-ext-diff --no-textconv "$$prev" HEAD -- $(RELEASE_REVIEW_PATHS) ':(exclude)*.jar'; \
+	head=$$(git rev-parse HEAD); \
+	commits=$$(gh api graphql --paginate -F owner='{owner}' -F repo='{repo}' -f tag="refs/tags/$$prev" \
+			-f head="$$head" -f query="$$QUERY" --jq "$$COMMITS_JQ") \
+		|| { echo "ERROR: could not list the commits since $$prev from GitHub; is gh logged in, and HEAD pushed?" >&2; \
+			exit 1; }; \
+	[ "$$(printf '%s\n' "$$commits" | cut -f 2 | sort)" = "$$(git rev-list "refs/tags/$$prev..$$head" | sort)" ] \
+		|| { echo "ERROR: GitHub's commits since $$prev aren't the ones git has here" >&2; exit 1; }; \
+	{ echo "Commits since $$prev, the latest release on Maven Central, oldest first:"; echo; \
+		printf '%s\n' "$$commits" | awk -F '\t' \
+			'BEGIN { row = "%1s %-9s %-7s %-18s %-18s %s\n"; printf row, "", "commit", "PR", "author", "merged by", "title" } \
+			{ printf row, ($$1 == "!" ? "!" : ""), substr($$2, 1, 7), $$3, $$4, $$5, $$6; marked += ($$1 == "!") } \
+			END { printf "\n%d commit%s, %d marked !\n", NR, (NR == 1 ? "" : "s"), marked; \
+				if (marked) print "You did not merge the marked ones through a pull request: read them before going on." }'; \
+		echo; echo "Build files they change (to read one: git diff $$prev HEAD -- <file>):"; \
+		git --no-pager diff --stat=110 "refs/tags/$$prev" "$$head" -- $(RELEASE_REVIEW_PATHS); \
+		echo; echo "Every change: https://github.com/pambrose/srcref/compare/$$prev...$$head"; \
 	} | $(REVIEW_ESCAPE)
-	@printf '\nDo you recognize every commit and build change above? [y/N] ' && read -r ans && [ "$$ans" = "y" ] \
+	@printf '\nDo you recognize every change above? [y/N] ' && read -r ans && [ "$$ans" = "y" ] \
 		|| { echo "Nothing run or published."; exit 1; }
 
 # `release` passes RELEASE_SHA, the HEAD that release-check vetted and the tests and image build ran on.

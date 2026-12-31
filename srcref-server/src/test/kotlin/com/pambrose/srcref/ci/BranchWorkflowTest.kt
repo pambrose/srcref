@@ -23,6 +23,8 @@ import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.collections.shouldContainAll
 import io.kotest.matchers.collections.shouldContainInOrder
+import io.kotest.matchers.nulls.shouldBeNull
+import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotContain
@@ -228,13 +230,18 @@ class BranchWorkflowTest : StringSpec() {
       }
     }
 
-    // A pager would hold the question back until it's quit, and nothing on the screen says so. The review runs here in
-    // a repository made for the test, with a curl that names its release and a pager that swallows what it's given.
-    "a release's review should ask its question right after the changes" {
-      val repo = tempdir()
+    // The review lists each commit with the pull request that made it, and marks one that the person releasing didn't
+    // merge. It runs here in a repository made for the test, with a curl that names its release, a gh that answers with
+    // the commits each case gives it, and a pager that swallows its input, since one would hold the question back.
+    "a release's review should list its pull requests, mark what wasn't merged through one, and ask" {
       val bin = tempdir()
       mapOf(
         "curl" to "echo '<release>1.0.0</release>'",
+        "gh" to
+          """
+          while [ $# -gt 1 ]; do [ "$1" = --jq ] && filter=$2; shift; done
+          printenv COMMITS | jq -r "${'$'}filter"
+          """.trimIndent(),
         "pager" to "cat > /dev/null",
       ).forEach { (name, command) ->
         bin.resolve(name).apply {
@@ -242,16 +249,23 @@ class BranchWorkflowTest : StringSpec() {
           setExecutable(true)
         }
       }
+      val repo = tempdir()
       git("init", "--quiet", repo.path)
       git("-C", repo.path, "remote", "add", "origin", repo.path)
       git("-C", repo.path, *COMMITTER, "commit", "--quiet", "--allow-empty", "--message=The last release")
       git("-C", repo.path, "tag", "1.0.0")
-      git("-C", repo.path, *COMMITTER, "commit", "--quiet", "--allow-empty", "--message=A change to review")
+      repo.resolve("Makefile").writeText("release:\n")
+      git("-C", repo.path, "add", "Makefile")
+      git("-C", repo.path, *COMMITTER, "commit", "--quiet", "--message=Add a page (#7)")
+      val head = git("-C", repo.path, "rev-parse", "HEAD")
 
-      // Each case is an answer, and whether the release goes on.
-      ["y" to true, "N" to false, "" to false].forEach { (answer, passes) ->
-        withClue("answering '$answer'") {
-          val output = repo.resolve("output")
+      // What the review prints, or null when the release stops
+      fun review(
+        commits: List<String>,
+        answer: String = "y",
+      ): String? {
+        val output = repo.resolve("output")
+        val passes =
           succeeds(
             """
             echo "${'$'}ANSWER" |
@@ -263,11 +277,32 @@ class BranchWorkflowTest : StringSpec() {
               "ANSWER" to answer,
               "REPO" to repo.path,
               "OUTPUT" to output.path,
+              "COMMITS" to comparison(commits),
             ),
-          ) shouldBe passes
-          output.readText().substringBefore("[y/N]") shouldContain "A change to review"
-        }
+          )
+        return output.readText().takeIf { passes }
       }
+
+      val merged = commit(head, pullRequest(head, mergedBy = "me"))
+      val review = review([merged]).shouldNotBeNull().substringBefore("[y/N]")
+      review.lines().single { "Add a page" in it }.trim().split(Regex(" {2,}")) shouldBe
+        [head.take(7), "#7", "someone", "me", "Add a page"]
+      review shouldContain "1 commit, 0 marked !"
+      review shouldContain Regex("""Makefile +\| +1 \+""")
+      withClue("the changes themselves aren't shown") { review shouldNotContain "+release:" }
+
+      ["N", ""].forEach { answer ->
+        withClue("answering '$answer'") { review([merged], answer).shouldBeNull() }
+      }
+      // Each case is a commit that nobody, or somebody else, merged, or that isn't what its pull request merged.
+      [
+        commit(head),
+        commit(head, pullRequest(head, mergedBy = "someone")),
+        commit(head, pullRequest("another", mergedBy = "me")),
+      ].forEach { commit ->
+        withClue(commit) { review([commit]).shouldNotBeNull() shouldContain Regex("""(?m)^ *! +${head.take(7)} """) }
+      }
+      withClue("GitHub leaves out a commit that git has") { review([]).shouldBeNull() }
     }
 
     // make release cuts a release on develop and moves master to it only by a fast-forward: release-check fails a
@@ -335,6 +370,28 @@ class BranchWorkflowTest : StringSpec() {
     process.waitFor(SCRIPT_TIMEOUT_SECS, TimeUnit.SECONDS) shouldBe true
     return process.exitValue() == 0
   }
+
+  // GitHub's answer to the review's query, for the commits since the last release
+  private fun comparison(commits: List<String>): String =
+    """{"data": {"viewer": {"login": "me"}, "repository": {"ref": {"compare": {"commits": {"nodes": $commits}}}}}}"""
+
+  private fun commit(
+    oid: String,
+    pullRequest: String = "",
+  ): String =
+    """
+    {"oid": "$oid", "message": "Add a page (#7)\n\nMore about it",
+     "author": {"name": "someone"}, "associatedPullRequests": {"nodes": [$pullRequest]}}
+    """.trimIndent()
+
+  private fun pullRequest(
+    mergeCommit: String,
+    mergedBy: String,
+  ): String =
+    """
+    {"number": 7, "author": {"login": "someone"}, "mergedBy": {"login": "$mergedBy"},
+     "mergeCommit": {"oid": "$mergeCommit"}}
+    """.trimIndent()
 
   private fun git(vararg args: String): String {
     val process = ProcessBuilder("git", *args).redirectErrorStream(true).start()
