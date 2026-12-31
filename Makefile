@@ -1,6 +1,6 @@
 .PHONY: default help build-all stop clean build tests ci run refresh \
 	fatjar uber run-docker build-docker docker-scan docker-prebuild docker-push docker-verify \
-	release release-check release-promote _confirm-release log railway-restart railway-redeploy railway-version dist \
+	release release-check release-promote _confirm-release log restart deploy served-version dist \
 	versions versions-all kdocs coverage coverage-html coverage-xml coverage-log \
 	coverage-open coverage-packages coverage-clean coverage-verify check-site upgrade-site clean-site site \
 	publish-local publish-local-snapshot publish-snapshot publish-maven-central \
@@ -317,8 +317,8 @@ release:  ## Gate, review, test, build, publish VERSION, then move master to it 
 	echo "  1. Create the GitHub release (tag $(VERSION), title v$(VERSION)) with a summary that ends with"; \
 	echo "     **Full Changelog**: https://github.com/pambrose/srcref/compare/$$prev...$(VERSION)"; \
 	echo "     gh release create $(VERSION) --target $$(git rev-parse HEAD) --title v$(VERSION) --notes-file <notes>"; \
-	echo "  2. make railway-redeploy"; \
-	echo "  3. make railway-version, once the new deployment is up; it should report $(VERSION)"; \
+	echo "  2. make deploy"; \
+	echo "  3. make served-version, once the new deployment is up; it should report $(VERSION)"; \
 	if [ "$(RELEASE_BRANCH)" = "$(RELEASED_BRANCH)" ]; then \
 		echo "  4. Merge $(RELEASED_BRANCH) into develop, through a branch of develop (see Hotfixes in AGENTS.md)"; \
 	fi
@@ -344,16 +344,16 @@ LOG_LINES ?= 200
 log:  ## Print the last LOG_LINES (default 200) lines of the Railway deployment log
 	railway logs --deployment --lines $(LOG_LINES)
 
-railway-restart:  ## Restart the Railway deployment as-is (same image, nothing redeployed)
+restart:  ## Restart the Railway deployment as-is (same image, nothing redeployed)
 	railway restart
 
 # --from-source pulls the latest image from the service's source; without it, redeploy reruns the deployed image.
-railway-redeploy:  ## Redeploy on Railway with the latest image from the service's source
+deploy:  ## Redeploy on Railway with the latest image from the service's source
 	railway redeploy --from-source
 
 # The service deploys pambrose/srcref with no tag, so the image name doesn't give the version; this asks the running app's
 # /version page, over the service's Railway domain, and adds the active deployment and image digest from `railway status`.
-railway-version:  ## Report the srcref version running on Railway, with its deployment time and image digest
+served-version:  ## Report the srcref version running on Railway, with its deployment time and image digest
 	@svc=$$(railway service status --json) \
 		|| { echo "ERROR: could not read the Railway service; run \`railway link\` first" >&2; exit 1; }; \
 	dep=$$(echo "$$svc" | jq -r .deploymentId); \

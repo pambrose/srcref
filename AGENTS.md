@@ -41,10 +41,10 @@ Run a single named test (Kotest string spec name):
 Makefile shortcuts: `make build`, `make tests`, `make ci` (run the CI workflows' build steps locally; see
 Continuous Integration), `make run`, `make uber`, `make release`, `make release-check`, and `make release-promote` (see
 Releasing),
-`make log` (last `LOG_LINES`, default 200, of the Railway deployment log), `make railway-restart`,
-`make railway-redeploy` (redeploys the latest image), `make railway-version` (the version the running app reports
-at `/version` on the service's Railway domain, plus the active deployment and image digest; all four Railway targets
-need a one-time `railway link`),
+`make log` (last `LOG_LINES`, default 200, of the Railway deployment log), `make restart` (restarts the Railway
+deployment as it is), `make deploy` (redeploys on Railway with the latest image), `make served-version` (the version the
+running app reports at `/version` on the service's Railway domain, plus the active deployment and image digest; all four
+Railway targets need a one-time `railway link`),
 `make docker-scan` (build the image locally as `srcref:local`, which isn't a Docker Hub tag, and list its CVEs with
 Docker Scout),
 `make kdocs`, `make coverage`, `make coverage-xml`, `make coverage-verify`,
@@ -205,7 +205,7 @@ target, the Base Branch check, and the release's fast-forward.
 
 ## Version Management
 
-Version is defined in `gradle.properties` (`version=2.5.0`). The Makefile `VERSION` is derived automatically from
+Version is defined in `gradle.properties` (`version=2.5.1`). The Makefile `VERSION` is derived automatically from
 `gradle.properties`. The following must still be updated manually when changing the version:
 
 - `README.md` (Maven/Gradle dependency snippets and Kotlin version badge)
@@ -307,8 +307,8 @@ and `make release-promote`, which fast-forwards `master` to the release, and so 
 first because its tags can be overwritten while a Maven Central release can't be removed, and because a pushed tag shows
 on Docker Hub at once (repo1.maven.org can take a while to list a release), so the Docker Hub check is what stops an
 accidental second run. `master` moves last, since the docs site tells readers to install the version. It ends by
-printing the manual steps: the GitHub release, then `make railway-redeploy`, which runs `railway redeploy --from-source`
-(a plain `railway redeploy` reruns the image already deployed), then `make railway-version` once the new deployment is
+printing the manual steps: the GitHub release, then `make deploy`, which runs `railway redeploy --from-source`
+(a plain `railway redeploy` reruns the image already deployed), then `make served-version` once the new deployment is
 up, to confirm it reports the new version.
 
 Run `make release-check` on its own to see what's still missing. If a release stops partway, finish it with the

@@ -109,7 +109,7 @@ The library's only dependency is the Kotlin standard library. It doesn't include
 
 ```kotlin
 dependencies {
-   implementation("com.pambrose:srcref:2.5.0")
+   implementation("com.pambrose:srcref:2.5.1")
 }
 ```
 
@@ -120,7 +120,7 @@ dependencies {
 
 ```groovy
 dependencies {
-   implementation 'com.pambrose:srcref:2.5.0'
+   implementation 'com.pambrose:srcref:2.5.1'
 }
 ```
 
@@ -134,7 +134,7 @@ dependencies {
 <dependency>
    <groupId>com.pambrose</groupId>
    <artifactId>srcref</artifactId>
-   <version>2.5.0</version>
+   <version>2.5.1</version>
 </dependency>
 ```
 
